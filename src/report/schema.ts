@@ -20,3 +20,8 @@ export const RootCauseReportSchema = z.object({
 });
 
 export type RootCauseReport = z.infer<typeof RootCauseReportSchema>;
+export type Claim = z.infer<typeof ClaimSchema>;
+// export type RootCauseReport = z.infer <typeof RootCauseReportSchema>;
+export type EvidenceRef = z.infer<typeof EvidenceRefSchema>;
+
+export const SUBMIT_TOOL_NAME = "submit_report"; 

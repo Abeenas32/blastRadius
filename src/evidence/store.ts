@@ -1,46 +1,53 @@
-import { TRUNCATION_MARKER, type Evidence, type NewEvidence } from "./types.js";
+import { normalizeForMatch } from "../utils/normalize.js";
+import { TRUNCATION_MARKER } from "../utils/text.js";
+import type { EvidenceEntry } from "./types.js";
 
-// The store is a closure over a Map: plain functions, no classes.
-// `normalize` is injected (use your shared util/normalize.ts) so this file has no hidden
-// dependencies and the verifier and the store are guaranteed to normalize identically.
-
-export type EvidenceStore = {
-  add: (entry: NewEvidence) => Evidence;
-  get: (id: string) => Evidence | undefined;
-  has: (id: string) => boolean;
-  all: () => readonly Evidence[];
+export type EvidenceInit = {
+  id: string;
+  kind: EvidenceEntry["kind"];
+  source: string;
+  raw: string;
+  isError?: boolean | undefined;
 };
 
-export function createEvidenceStore(normalize: (text: string) => string): EvidenceStore {
-  const items = new Map<string, Evidence>();
-
-  const add = (entry: NewEvidence): Evidence => {
-    // Sequential ids matter: the same run must produce the same ids, otherwise the
-    // request hash changes and the on-disk LLM cache never hits on a rerun.
-    const id = `ev${items.size + 1}`;
-    const evidence: Evidence = Object.freeze({ ...entry, id, normalized: normalize(entry.raw) });
-    items.set(id, evidence);
-    return evidence;
-  };
-
+/** Build one entry: keeps the raw text AND a normalized copy (section 4, layer 2). */
+export function buildEvidenceEntry(init: EvidenceInit): EvidenceEntry {
   return {
-    add,
-    get: (id) => items.get(id),
-    has: (id) => items.has(id),
-    all: () => [...items.values()],
+    id: init.id,
+    kind: init.kind,
+    source: init.source,
+    raw: init.raw,
+    normalized: normalizeForMatch(init.raw),
+    truncated: init.raw.includes(TRUNCATION_MARKER),
+    isError: init.isError === true,
   };
 }
 
-/** Cut text to `max` characters. Head-only: simple, and keeps the marker at the end. */
-export function truncateText(text: string, max: number): { text: string; truncated: boolean } {
-  if (text.length <= max) return { text, truncated: false };
-  return { text: `${text.slice(0, max)}\n${TRUNCATION_MARKER}`, truncated: true };
+/**
+ * One store per agent run. Ids are sequential (E1, E2, ...) so a claim can only cite something that
+ * was really shown to the model during THIS run.
+ */
+export function createEvidenceStore() {
+  const entries = new Map<string, EvidenceEntry>();
+
+  function add(init: Omit<EvidenceInit, "id">): EvidenceEntry {
+    const entry = buildEvidenceEntry({ ...init, id: `E${entries.size + 1}` });
+    entries.set(entry.id, entry);
+    return entry;
+  }
+
+  return { add, get: (id: string) => entries.get(id), all: () => [...entries.values()] };
 }
 
-/** How evidence is shown to the model. The tags carry the id so a claim can cite it.
- *  The closing tag is defused inside the body so tool output cannot fake an
- *  evidence boundary (prompt injection). The stored text is NOT changed. */
-export function formatEvidence(e: Pick<Evidence, "id" | "tool" | "raw">): string {
-  const body = e.raw.replaceAll("</evidence", "<\\/evidence");
-  return `<evidence id="${e.id}" tool="${e.tool}">\n${body}\n</evidence>`;
+export type EvidenceStore = ReturnType<typeof createEvidenceStore>;
+
+/**
+ * The text the model sees for one entry. Repository content is untrusted DATA, so it is fenced in a tag, and a
+ * closing tag inside the content is defanged: otherwise a file could end the fence early and write "instructions".
+ * (Only this model-facing copy is changed; the stored `raw` is untouched.)
+ */
+export function fenceEvidence(entry: EvidenceEntry): string {
+  const body = entry.raw.replace(/<\/evidence/gi, "<\\/evidence");
+  const source = entry.source.replace(/"/g, "'");
+  return `<evidence id="${entry.id}" source="${source}">\n${body}\n</evidence>`;
 }

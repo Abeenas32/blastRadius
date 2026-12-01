@@ -1,5 +1,7 @@
 // One stored piece of evidence. Phase 2 adds the store and a normalized copy; the baseline only needs these.
 
+import path from "node:path";
+
 export const TRUNCATION_MARKER = "[...TRUNCATED...]";
 
 export type Evidence = Readonly<{

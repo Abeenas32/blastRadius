@@ -66,3 +66,20 @@ export const stripStackFrames = (text: string): string =>
     .split("\n")
     .filter((line) => !FRAME_LINES.some((re) => re.test(line)))
     .join("\n");
+
+
+
+    /**
+ * Rewrite absolute worktree paths to repo-relative ones ("/tmp/changepilot-worktrees/ab12-pr/src/a.ts" -> "src/a.ts").
+ * Worktree folders have random names, so without this the same failure produces a different prompt on every
+ * run, which defeats the LLM cache (reruns would cost money again). Repo-relative paths also match the tools' paths.
+ */
+    export function relativizePaths(text: string, roots: readonly string[]): string {
+      const clean = roots
+        .map((r) => r.replace(/\/+$/, ""))
+        .filter(Boolean)
+        .sort((a, b) => b.length - a.length); // longest first so nested roots don't half-match
+      let out = text;
+      for (const root of clean) out = out.split(`${root}/`).join("");
+      return out;
+    }

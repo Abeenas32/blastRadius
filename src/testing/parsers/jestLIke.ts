@@ -1,6 +1,7 @@
 import { z } from "zod";
-import { normalizeFailure, stripAnsi, stripStackFrames } from "../../utils/normalize.js"
+import { normalizeFailure, relativizePaths, stripAnsi, stripStackFrames } from "../../utils/normalize.js"
 import type { TestResult } from "../types.js";
+
 // Jest and Vitest write the same JSON shape for everything we use (verified against real output of both),
 // so one parser serves both reporters.
 const ReportSchema = z.object({
@@ -62,7 +63,7 @@ export function parseJestLikeReport(jsonText: string, roots: readonly string[]):
     // A file that could not even load (syntax error, missing import) has no assertions. Record it as one
     // failed pseudo-test, otherwise a PR that breaks an import would look like "no failures".
     if (assertions.length === 0 && suite.status === "failed") {
-      const raw = stripAnsi(suite.message ?? "");
+      const raw = relativizePaths(stripAnsi(suite.message ?? ""), roots);
       add({
         id: `${file} :: <suite failed to run>`,
         file,
@@ -76,7 +77,7 @@ export function parseJestLikeReport(jsonText: string, roots: readonly string[]):
     for (const a of assertions) {
       const name = a.fullName ?? [...(a.ancestorTitles ?? []), a.title ?? ""].join(" ").trim();
       const status = a.status === "passed" ? "passed" : a.status === "failed" ? "failed" : "skipped";
-      const raw = status === "failed" ? stripAnsi((a.failureMessages ?? []).join("\n")) : "";
+      const raw = status === "failed" ? relativizePaths(stripAnsi((a.failureMessages ?? []).join("\n")), roots) : "";
       add({
         id: `${file} :: ${name}`,
         file,

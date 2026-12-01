@@ -2,7 +2,10 @@ import { z } from "zod";
 import { configError } from "../utils/error.js";
 
 // Pinned models: reported numbers use exactly these (section 6.4). Defined once.
-const DEFAULT_MODELS = { agent: "claude-sonnet-5-5", entailment: "claude-haiku-5-5" };
+const DEFAULT_MODELS = {
+  agent: "claude-sonnet-5-5",
+  entailment: "claude-haiku-5-5",
+};
 
 export const ConfigSchema = z
   .object({
@@ -11,7 +14,11 @@ export const ConfigSchema = z
     testCommand: z.string().min(1, "testCommand is required"), // BASE command; reporter flags are appended
     reporter: z.enum(["jest", "vitest"]),
     parallel: z.boolean().default(false), // sequential unless the repo declares tests parallel-safe
-    testTimeoutMs: z.number().int().positive().default(10 * 60_000),
+    testTimeoutMs: z
+      .number()
+      .int()
+      .positive()
+      .default(10 * 60_000),
     memoryLimitMb: z.number().int().positive().default(4096),
 
     // Agent limits (section 13)
@@ -26,9 +33,16 @@ export const ConfigSchema = z
       })
       .default(DEFAULT_MODELS),
 
-    installTimeoutMs: z.number().int().positive().default(15 * 60_000),
+    installTimeoutMs: z
+      .number()
+      .int()
+      .positive()
+      .default(15 * 60_000),
     rerunCount: z.number().int().nonnegative().default(3), // section 5: 3 reruns at each commit
-
+    // Agent limits (section 13). maxIterations and maxRetries are above; these are the rest.
+    agentTokenBudget: z.number().int().positive().default(300_000), // input+output tokens for ONE cluster run
+    agentMaxOutputTokens: z.number().int().positive().default(4_000), // per model call
+    maxToolChars: z.number().int().positive().default(12_000), // per tool result (longer output is cut, visibly)
     // Prompt-size limits for the naive baseline (config A)
     maxDiffChars: z.number().int().positive().default(60_000),
     maxLogChars: z.number().int().positive().default(20_000),
@@ -36,7 +50,13 @@ export const ConfigSchema = z
     // USD per million tokens, per model. Deliberately NO defaults: copy the current numbers from
     // Anthropic's pricing page. The eval refuses to spend money without them (budget guard, K9).
     pricingUsdPerMTok: z
-      .record(z.string(), z.object({ input: z.number().nonnegative(), output: z.number().nonnegative() }))
+      .record(
+        z.string(),
+        z.object({
+          input: z.number().nonnegative(),
+          output: z.number().nonnegative(),
+        }),
+      )
       .default({}),
 
     workDir: z.string().default(".changepilot"), // clones of eval repos live under <workDir>/repos
@@ -57,9 +77,14 @@ export const ConfigOverridesSchema = ConfigSchema.pick({
 export type ConfigOverrides = z.infer<typeof ConfigOverridesSchema>;
 
 /** Apply only the overrides that are actually set (an explicit `undefined` must not erase a value). */
-export function applyOverrides(base: Config, overrides: ConfigOverrides | undefined): Config {
+export function applyOverrides(
+  base: Config,
+  overrides: ConfigOverrides | undefined,
+): Config {
   if (!overrides) return base;
-  const defined = Object.fromEntries(Object.entries(overrides).filter(([, v]) => v !== undefined));
+  const defined = Object.fromEntries(
+    Object.entries(overrides).filter(([, v]) => v !== undefined),
+  );
   return { ...base, ...defined };
 }
 

@@ -14,7 +14,7 @@ export const llmError  = makeErrorFactory("LLM ERROR");
 export const evalError  = makeErrorFactory("EVALUATION ERROR");
 export const workSpaceError = makeErrorFactory("WORK SPACE ERROR");
 export const ingestionError = makeErrorFactory("INGESTION ERROR");
-
+export const toolError = makeErrorFactory("TOOL ERROR");
 
 
 

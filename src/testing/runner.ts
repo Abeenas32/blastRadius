@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Config } from "../config/schema.js";
 import { runShell, shellQuote } from "../utils/exec.js";
-import { normalizeFailure, stripAnsi, stripStackFrames } from "../utils/normalize.js";
+import { normalizeFailure,relativizePaths, stripAnsi, stripStackFrames } from "../utils/normalize.js";
 import { parseJestLikeReport } from "./parsers/jestLike.js";
 import type { SuiteRun } from "./types.js";
 
@@ -33,7 +33,7 @@ export async function runSuite(root: string, config: Config, files: readonly str
 
     // No usable report: the suite could not start. The signature must be comparable across the two
     // commits, so it is normalized (paths, times, ports...) and cut to a stable length.
-    const output = stripAnsi(r.output);
+    const output = relativizePaths(stripAnsi(r.output), roots);
     const signature = r.timedOut
       ? "suite timed out"
       : normalizeFailure(stripStackFrames(output), roots).slice(0, 1500);

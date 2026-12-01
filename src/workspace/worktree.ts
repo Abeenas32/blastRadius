@@ -6,6 +6,8 @@ import { simpleGit } from "simple-git";
 import { workSpaceError } from "../utils/error.js";
 import { killAllChildren } from "../utils/exec.js";
 import { log } from "../utils/logger.js";
+/* 
+all these fn are just the commands for comparing the baseline PRs and the recent PRS to evaluate  */
 
 // Worktrees live in the OS temp dir on purpose: a worktree inside the user's project would inherit that
 // project's node_modules through Node's parent-directory lookup and hide missing dependencies.

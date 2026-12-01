@@ -10,6 +10,26 @@ export type DiffFile = {
     hunks: string[]; // the "@@ -a,b +c,d @@ ..." header lines
   };
   
+
+  export function splitDiffByFile(text: string): Map<string, string> {
+    const out = new Map<string, string>();
+    for (const part of text.split(/^(?=diff --git )/m)) {
+      const header = /^diff --git a\/(.+) b\/(.+)$/m.exec(part);
+      if (header) out.set(header[2]!, part);
+    }
+    return out;
+  }
+
+  export function summarizeDiff(files: readonly DiffFile[], maxFiles = 60): string {
+    if (files.length === 0) return "(the diff is empty)";
+    const lines = files.slice(0, maxFiles).map((f) => {
+      const from = f.oldPath ? ` from ${f.oldPath}` : "";
+      return `${f.path} (${f.status}${from}${f.binary ? ", binary" : `, +${f.additions} -${f.deletions}`})`;
+    });
+    if (files.length > maxFiles) lines.push(`... and ${files.length - maxFiles} more files`);
+    return lines.join("\n");
+  }
+
   export function parseDiff(text: string): DiffFile[] {
     const files: DiffFile[] = [];
     let cur: DiffFile | undefined;

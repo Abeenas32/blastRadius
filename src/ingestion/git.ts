@@ -2,6 +2,7 @@ import { simpleGit } from "simple-git";
 import { access, mkdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { ingestionError } from "../utils/error.js";
+import { execa } from "execa";
 
 const git = (dir: string) => simpleGit({ baseDir: dir });
 
@@ -78,3 +79,37 @@ export async function ensureCommit(repoDir: string, sha: string): Promise<void> 
       return undefined;
     }
   }
+  const readGit = (repoDir: string, args: string[]) =>
+    execa("git", ["-C", repoDir, ...args], {
+      reject: false, // inspect the exit code instead of throwing
+      stdin: "ignore",
+      stripFinalNewline: false, // keep file contents exactly as stored
+      maxBuffer: 8 * 1024 * 1024,
+    });
+
+    
+    export async function showFile(repoDir: string, sha: string, path: string): Promise<string | undefined> {
+      const r = await readGit(repoDir, ["show", `${sha}:${path}`]);
+      if (r.isMaxBuffer) throw ingestionError(`"${path}" is too large to read (over 8 MB)`);
+      return r.exitCode === 0 ? r.stdout : undefined;
+    }
+    
+    /**
+     * Case-insensitive plain-text search at commit `sha` (`git grep -F`: no regex, so no pathological patterns).
+     * Returns "path:line:text" lines, at most `maxLines`, and how many more matched.
+     */
+    export async function grepCode(
+      repoDir: string,
+      sha: string,
+      query: string,
+      pathspec: string | undefined,
+      maxLines: number,
+    ): Promise<{ lines: string[]; omitted: number }> {
+      const args = ["grep", "-n", "-I", "-F", "-i", "-e", query, sha, "--", ...(pathspec ? [pathspec] : [])];
+      const r = await readGit(repoDir, args);
+      if (r.isMaxBuffer) throw ingestionError("too many matches: use a more specific query or a path");
+      if (r.exitCode === 1) return { lines: [], omitted: 0 }; // git grep: exit 1 means "no match"
+      if (r.exitCode !== 0) throw ingestionError(`git grep failed: ${String(r.stderr).slice(0, 200)}`);
+      const all = r.stdout.split("\n").filter(Boolean).map((l) => (l.startsWith(`${sha}:`) ? l.slice(sha.length + 1) : l));
+      return { lines: all.slice(0, maxLines), omitted: Math.max(0, all.length - maxLines) };
+    }

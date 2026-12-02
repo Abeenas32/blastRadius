@@ -1,67 +1,62 @@
 import { z } from "zod";
+import type { FailureTarget } from "../../testing/cluster.js";
+import { toolError } from "../../utils/error.js";
 
-// A tool is a plain object: name, description, JSON schema for the API, and a `run` function.
-// `defineTool` erases the input type once, so the registry can hold tools with different inputs.
-
-/** What we send to the API for each tool. */
-export type ToolSpec = {
-  name: string;
-  description: string;
-  input_schema: Record<string, unknown>;
-};
-
-/** Everything a tool may touch. Read-only by construction. */
+// Everything a tool may look at. Tools are read-only and take NO shell: they can only read git objects
+// (see ingestion/git.ts) and the data below.
 export type ToolContext = {
-  /** PR-head worktree. Tools must never read outside it. */
-  worktreeDir: string;
-  /** Full unified diff of the PR. */
-  diff: string;
-  /** The failures of the cluster being investigated. */
-  failures: readonly { id: string; message: string }[];
-  /** Per-result character cap (about 4 chars per token). */
-  maxChars: number;
+  repoDir: string;
+  baselineSha: string; // the merge-base commit
+  prSha: string; // the PR head commit
+  diffText: string; // the PR diff, baseline -> head
+  targets: readonly FailureTarget[]; // the failing tests of the cluster being investigated
 };
 
-export type ToolDef = {
+// A tool, ready for the registry: the schema is already turned into JSON Schema and input validation is built in.
+export type Tool = {
   name: string;
   description: string;
   inputSchema: Record<string, unknown>;
-  parse: (raw: unknown) => { ok: true; data: unknown } | { ok: false; error: string };
-  run: (data: unknown, ctx: ToolContext) => Promise<string>;
+  run: (ctx: ToolContext, rawInput: unknown) => Promise<string>;
 };
 
-/** zod schema -> JSON schema for the API. `$schema` is noise the API does not need. */
-export function toInputSchema(schema: z.ZodType): Record<string, unknown> {
-  const { $schema: _omit, ...rest } = z.toJSONSchema(schema) as Record<string, unknown>;
-  return rest;
-}
-
-/** Short, model-readable error: "path: message; other: message". Used for tool inputs and the report. */
-export function formatZodError(error: z.ZodError): string {
-  return error.issues.map((i) => `${i.path.join(".") || "input"}: ${i.message}`).join("; ");
-}
-
-export function defineTool<S extends z.ZodType>(def: {
+/**
+ * Define a tool from a zod schema. The model's input is validated BEFORE `run` sees it, and a bad input comes
+ * back to the model as a readable error it can fix (section 9: zod validates tool inputs).
+ */
+export function defineTool<S extends z.ZodType>(spec: {
   name: string;
   description: string;
   schema: S;
-  run: (input: z.infer<S>, ctx: ToolContext) => Promise<string>;
-}): ToolDef {
+  run: (ctx: ToolContext, input: z.infer<S>) => Promise<string>;
+}): Tool {
+  const { $schema: _ignored, ...inputSchema } = z.toJSONSchema(spec.schema) as Record<string, unknown>;
   return {
-    name: def.name,
-    description: def.description,
-    inputSchema: toInputSchema(def.schema),
-    parse: (raw) => {
-      const r = def.schema.safeParse(raw);
-      if (r.success) return { ok: true, data: r.data };
-      return { ok: false, error: formatZodError(r.error) };
+    name: spec.name,
+    description: spec.description,
+    inputSchema,
+    run: async (ctx, rawInput) => {
+      const parsed = spec.schema.safeParse(rawInput ?? {});
+      if (!parsed.success) {
+        const problems = parsed.error.issues.map((i) => `${i.path.join(".") || "input"}: ${i.message}`).join("; ");
+        throw toolError(`Invalid input for ${spec.name}: ${problems}`);
+      }
+      return spec.run(ctx, parsed.data);
     },
-    run: (data, ctx) => def.run(data as z.infer<S>, ctx),
   };
 }
 
-export const toSpec = (t: ToolDef): ToolSpec => ({
-  name: t.name,
-  description: t.description,
-  input_schema: t.inputSchema,
-});
+/** A path inside the repository: relative, forward slashes, no "..", no git pathspec magic (":(...)"). */
+export const repoPath = z
+  .string()
+  .min(1)
+  .max(300)
+  .refine((p) => !p.startsWith("/") && !p.startsWith(":") && !p.includes("\0") && !p.includes("\\") && !p.split("/").includes(".."), {
+    message: "path must be relative to the repository root, use forward slashes, and contain no '..'",
+  });
+
+/** Which commit to read: the PR head, or the baseline (for code the PR deleted or renamed). */
+export const versionSchema = z
+  .enum(["pr", "baseline"])
+  .default("pr")
+  .describe('"pr" = the PR head (default). "baseline" = the code before the PR, useful for deleted or renamed code.');

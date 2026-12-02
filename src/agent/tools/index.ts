@@ -1,61 +1,52 @@
-import { formatEvidence, truncateText, type EvidenceStore } from "../../evidence/store.js";
+import { fenceEvidence, type EvidenceStore } from "../../evidence/store.js";
+import { truncateWithMarker } from "../../utils/text.js";
+import type { ToolDefinition } from "../llm.js";
 import { getDiff } from "./getDiff.js";
 import { getFailure } from "./getFailure.js";
 import { readFile } from "./readFile.js";
 import { searchCode } from "./searchCode.js";
-import { toSpec, type ToolContext, type ToolDef, type ToolSpec } from "./types.js";
+import type { Tool, ToolContext } from "./types.js";
 
-export const defaultTools: readonly ToolDef[] = [getDiff, getFailure, readFile, searchCode];
-
-export type ToolOutcome =
-  | { ok: true; evidenceId: string; text: string; deduped: boolean }
-  | { ok: false; error: string };
-
-export type Toolbox = {
-  specs: ToolSpec[];
-  /** Validate, run, truncate, STORE as evidence, and return the text the model should see. */
-  execute: (name: string, rawInput: unknown) => Promise<ToolOutcome>;
+export type ToolOutcome = {
+  evidenceId: string; // where this result was stored; the model can cite it
+  text: string; // what is sent back to the model: the result, fenced as data
+  isError: boolean;
 };
 
-const fail = (error: string): ToolOutcome => ({ ok: false, error });
+const TOOLS: readonly Tool[] = [getDiff, getFailure, readFile, searchCode];
 
-export function createToolbox(opts: {
-  ctx: ToolContext;
-  store: EvidenceStore;
-  tools?: readonly ToolDef[];
-}): Toolbox {
-  const { ctx, store, tools = defaultTools } = opts;
-  const byName = new Map(tools.map((t) => [t.name, t]));
-  // Same tool + same input => same evidence. Saves tokens (the model already has the text)
-  // and keeps the store free of duplicates.
-  const seen = new Map<string, string>();
+/** A short label for the evidence's `source` field, e.g. 'readFile {"path":"src/a.ts"}'. */
+const describeCall = (name: string, input: unknown): string => `${name} ${JSON.stringify(input ?? {})}`.slice(0, 160);
 
-  const execute = async (name: string, rawInput: unknown): Promise<ToolOutcome> => {
+/**
+ * The tools the model may call, bound to one investigation. Every call, successful or not, is stored as an
+ * evidence entry (section 2), so a later claim can only cite what the model really saw.
+ */
+export function createToolRegistry(ctx: ToolContext, store: EvidenceStore, maxToolChars: number) {
+  const definitions: ToolDefinition[] = TOOLS.map((t) => ({ name: t.name, description: t.description, input_schema: t.inputSchema }));
+  const byName = new Map(TOOLS.map((t) => [t.name, t]));
+
+  async function execute(name: string, input: unknown): Promise<ToolOutcome> {
     const tool = byName.get(name);
-    if (!tool) return fail(`unknown tool "${name}". Available: ${[...byName.keys()].join(", ")}`);
-
-    const parsed = tool.parse(rawInput);
-    if (!parsed.ok) return fail(`invalid input: ${parsed.error}`);
-
-    const key = `${name}:${JSON.stringify(parsed.data)}`;
-    const known = seen.get(key);
-    if (known) {
-      return { ok: true, evidenceId: known, text: `Already retrieved as ${known}. Use that evidence.`, deduped: true };
+    let raw: string;
+    let isError = false;
+    if (!tool) {
+      raw = `Unknown tool "${name}". Available tools: ${[...byName.keys()].join(", ")}`;
+      isError = true;
+    } else {
+      try {
+        raw = await tool.run(ctx, input);
+      } catch (err) {
+        raw = `Error: ${(err as Error).message}`; // returned to the model so it can correct itself
+        isError = true;
+      }
     }
+    // Cut BEFORE storing: the stored evidence must equal what the model is shown (marker included).
+    const entry = store.add({ kind: "tool", source: describeCall(name, input), raw: truncateWithMarker(raw, maxToolChars), isError });
+    return { evidenceId: entry.id, text: fenceEvidence(entry), isError };
+  }
 
-    let output: string;
-    try {
-      output = await tool.run(parsed.data, ctx);
-    } catch (err) {
-      // Failures are returned to the model so it can correct itself. They are not evidence.
-      return fail(err instanceof Error ? err.message : String(err));
-    }
-
-    const { text, truncated } = truncateText(output, ctx.maxChars);
-    const evidence = store.add({ tool: name, input: parsed.data, raw: text, truncated });
-    seen.set(key, evidence.id);
-    return { ok: true, evidenceId: evidence.id, text: formatEvidence(evidence), deduped: false };
-  };
-
-  return { specs: tools.map(toSpec), execute };
+  return { definitions, execute };
 }
+
+export type ToolRegistry = ReturnType<typeof createToolRegistry>;

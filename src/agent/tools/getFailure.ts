@@ -1,20 +1,18 @@
 import { z } from "zod";
+import { tail } from "../../utils/text.js";
 import { defineTool } from "./types.js";
 
 export const getFailure = defineTool({
   name: "getFailure",
   description:
-    "Without `testId`: list the failing tests in this cluster. With `testId`: its full failure message.",
-  schema: z.strictObject({
-    testId: z.string().min(1).optional().describe("an id from the list"),
-  }),
-  run: async ({ testId }, ctx) => {
-    if (!testId) {
-      if (ctx.failures.length === 0) return "(no failures)";
-      return ctx.failures.map((f) => f.id).join("\n");
+    "Show the failure output (assertion message and stack) of the failing tests being investigated. Without `testId` you get all of them; with `testId` (one of the listed test ids) you get that test.",
+  schema: z.object({ testId: z.string().optional().describe('a test id such as "tests/a.test.ts :: math add"') }),
+  run: async (ctx, { testId }) => {
+    const text = (t: (typeof ctx.targets)[number]): string => t.rawFailure || t.failure || "(no failure text captured)";
+    if (testId !== undefined) {
+      const target = ctx.targets.find((t) => t.id === testId);
+      return target ? text(target) : `No such failing test. Known ids:\n${ctx.targets.map((t) => t.id).join("\n")}`;
     }
-    const failure = ctx.failures.find((f) => f.id === testId);
-    if (!failure) throw new Error(`"${testId}" is not a failing test in this cluster. Call getFailure without a testId to list them.`);
-    return failure.message;
+    return ctx.targets.map((t) => `FAIL ${t.id}\n${tail(text(t), 2500)}`).join("\n\n");
   },
 });

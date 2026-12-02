@@ -1,34 +1,20 @@
 import { z } from "zod";
-import { defineTool } from "./types.js";
-
-// Split a unified diff into one chunk per file. Keyed by the "b/" path (the PR side).
-export function splitDiffByFile(diff: string): Map<string, string> {
-  const files = new Map<string, string>();
-  // Every file section starts at a line beginning with "diff --git ".
-  const sections = diff.split(/^(?=diff --git )/m).filter((s) => s.startsWith("diff --git "));
-  for (const section of sections) {
-    const header = section.split("\n", 1)[0] ?? "";
-    const match = / b\/(.+)$/.exec(header);
-    if (match?.[1]) files.set(match[1], section);
-  }
-  return files;
-}
+import { parseDiff, splitDiffByFile, summarizeDiff } from "../../ingestion/diff.js";
+import { defineTool, repoPath } from "./types.js";
 
 export const getDiff = defineTool({
   name: "getDiff",
   description:
-    "Without `file`: list the files changed by the PR. With `file`: the diff of that one file.",
-  schema: z.strictObject({
-    file: z.string().min(1).optional().describe("repo-relative path from the file list"),
-  }),
-  run: async ({ file }, ctx) => {
-    const files = splitDiffByFile(ctx.diff);
-    if (!file) {
-      if (files.size === 0) return "(the PR diff is empty)";
-      return [...files.keys()].join("\n");
-    }
-    const section = files.get(file.replaceAll("\\", "/"));
-    if (!section) throw new Error(`"${file}" is not in the PR diff. Call getDiff without a file to list them.`);
-    return section;
+    "Show what the pull request changed. Without `path` you get the list of changed files; with `path` you get that file's diff.",
+  schema: z.object({ path: repoPath.optional().describe("a changed file; omit to list all changed files") }),
+  run: async (ctx, { path }) => {
+    const files = parseDiff(ctx.diffText);
+    if (path === undefined) return summarizeDiff(files);
+
+    // A renamed file can be asked for by its old or its new name.
+    const file = files.find((f) => f.path === path || f.oldPath === path);
+    const chunk = file ? splitDiffByFile(ctx.diffText).get(file.path) : undefined;
+    if (chunk) return chunk;
+    return `The PR does not change "${path}". Changed files:\n${summarizeDiff(files)}`;
   },
 });

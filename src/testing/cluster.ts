@@ -3,6 +3,8 @@
 
 export type Failure = { id: string; message: string };
 export type Cluster = { signature: string; failures: Failure[] };
+import type { Classification } from "../classifier/types.js";
+import { normalizeFailure } from "../utils/normalize.js";
 
 /** The signature is the first two non-empty lines of the message, normalized and capped.
  *  Jest puts the error type and message there; stack traces (which differ per test) come later.
@@ -12,6 +14,29 @@ export type Cluster = { signature: string; failures: Failure[] };
  *  per line also drops lines that are only ANSI colour codes.
  *
  *  This is a heuristic. If the eval shows over- or under-merging, tune it here, in one place. */
+
+export type FailureTarget = {
+  id: string; // "<file> :: <test name>"
+  file: string;
+  classification: Classification;
+  failure: string; // normalized failure text
+  rawFailure: string; // readable failure text (stack kept, paths repo-relative)
+};
+export function errorSignature(t: Pick<FailureTarget, "failure" | "rawFailure">): string {
+  const firstLine =
+    (t.rawFailure || t.failure)
+      .split("\n")
+      .map((l) => l.trim())
+      .find(Boolean) ?? "";
+  const signature = normalizeFailure(firstLine)
+    .replace(/(["'`]).*?\1/g, "<str>")
+    .replace(/\b\d+(?:\.\d+)?\b/g, "<n>")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 200);
+  return signature || "(no failure text)";
+}
+
 export function signatureOf(message: string, normalize: (s: string) => string): string {
   const lines = message.split("\n").map(normalize).filter(Boolean);
   return lines.slice(0, 2).join(" | ").slice(0, 200) || "(empty failure message)";

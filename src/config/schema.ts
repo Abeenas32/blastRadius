@@ -1,11 +1,9 @@
 import { z } from "zod";
+import { PINNED_MODELS } from "../agent/llm.js";
 import { configError } from "../utils/error.js";
 
-// Pinned models: reported numbers use exactly these (section 6.4). Defined once.
-const DEFAULT_MODELS = {
-  agent: "claude-sonnet-5-5",
-  entailment: "claude-haiku-5-5",
-};
+// Pinned models: reported numbers use exactly these (ARCH 8). Defined once, in agent/llm.ts.
+const DEFAULT_MODELS = { ...PINNED_MODELS };
 
 export const ConfigSchema = z
   .object({

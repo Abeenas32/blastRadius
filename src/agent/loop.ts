@@ -1,0 +1,105 @@
+import { parseReport } from "../report/parse.js";
+import { RootCauseReportSchema, SUBMIT_TOOL_NAME, type RootCauseReport } from "../report/schema.js";
+import { isChangePilotError } from "../utils/error.js";
+import type { ChatFn, ChatMessage, ContentBlock, ToolResultBlock, ToolUseBlock } from "./llm.js";
+import { AGENT_SYSTEM_PROMPT, invalidReportMessage, submitReportTool } from "./prompts.js";
+import type { ToolRegistry } from "./tools/index.js";
+
+// Step 6: the hand-rolled agent loop (ARCH 8). call model -> run its tool calls -> append results -> repeat,
+// until it submits a schema-valid report, or a cap is hit. Expected failures are VALUES, never exceptions (ARCH 14):
+// the caller gets { ok: false, reason } and reports it. Only a budget abort (and real bugs) propagate as errors.
+
+export type AgentDeps = {
+  chat: ChatFn;
+  model: string;
+  runIndex: number; // part of the cache key (ARCH 8)
+  maxIterations: number; // 12 by default: number of model calls
+  tokenBudget: number; // input + output tokens for this one investigation
+  maxOutputTokens: number; // per model call
+};
+
+export type AgentStats = { iterations: number; inputTokens: number; outputTokens: number; toolCalls: number };
+
+export type AgentOutcome =
+  | ({ ok: true; report: RootCauseReport } & AgentStats)
+  | ({
+      ok: false;
+      // iteration_cap: never submitted; invalid_output: the last answer was not a valid report;
+      // token_budget: the token budget ran out; llm_error: the provider kept failing
+      reason: "iteration_cap" | "invalid_output" | "token_budget" | "llm_error";
+      detail: string;
+    } & AgentStats);
+
+const LLM_ERROR_CODE = "LLM ERROR";
+
+export async function runAgent(deps: AgentDeps, input: { registry: ToolRegistry; firstMessage: string }): Promise<AgentOutcome> {
+  const tools = [...input.registry.definitions, submitReportTool()];
+  const messages: ChatMessage[] = [{ role: "user", content: input.firstMessage }];
+  const stats: AgentStats = { iterations: 0, inputTokens: 0, outputTokens: 0, toolCalls: 0 };
+  let lastProblem: string | undefined; // why the most recent answer was rejected, if it was
+
+  const fail = (reason: Exclude<AgentOutcome, { ok: true }>["reason"], detail: string): AgentOutcome => ({ ok: false, reason, detail, ...stats });
+
+  while (stats.iterations < deps.maxIterations) {
+    if (stats.inputTokens + stats.outputTokens >= deps.tokenBudget) {
+      return fail("token_budget", `used ${stats.inputTokens + stats.outputTokens} of ${deps.tokenBudget} tokens`);
+    }
+
+    stats.iterations++;
+    let res;
+    try {
+      res = await deps.chat({
+        model: deps.model,
+        system: AGENT_SYSTEM_PROMPT,
+        messages,
+        tools,
+        maxTokens: deps.maxOutputTokens,
+        runIndex: deps.runIndex,
+      });
+    } catch (err) {
+      // Provider errors (after llm.ts's own retries) end this investigation, not the whole run.
+      if (isChangePilotError(err) && err.code === LLM_ERROR_CODE) return fail("llm_error", err.message);
+      throw err; // budget abort or a bug: let the top-level handler deal with it
+    }
+    stats.inputTokens += res.inputTokens;
+    stats.outputTokens += res.outputTokens;
+
+    // Some APIs reject an assistant turn with no content; keep the transcript valid.
+    const assistantContent: ContentBlock[] = res.content.length > 0 ? res.content : [{ type: "text", text: "(no output)" }];
+    messages.push({ role: "assistant", content: assistantContent });
+
+    const calls = res.content.filter((b): b is ToolUseBlock => b.type === "tool_use");
+
+    // No tool call: the answer may be plain-text JSON (some models do this). Accept it if it is a valid report.
+    if (calls.length === 0) {
+      const text = res.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("");
+      const parsed = parseReport(text);
+      if ("report" in parsed) return { ok: true, report: parsed.report, ...stats };
+      lastProblem = parsed.error;
+      messages.push({ role: "user", content: invalidReportMessage(parsed.error) });
+      continue;
+    }
+
+    // Run the tool calls in order. A valid submit ends the loop at once.
+    const results: ToolResultBlock[] = [];
+    lastProblem = undefined;
+    for (const call of calls) {
+      if (call.name === SUBMIT_TOOL_NAME) {
+        const parsed = RootCauseReportSchema.safeParse(call.input);
+        if (parsed.success) return { ok: true, report: parsed.data, ...stats };
+        const issue = parsed.error.issues[0];
+        lastProblem = `schema mismatch at ${issue?.path.join(".") || "(root)"}: ${issue?.message ?? "unknown"}`;
+        results.push({ type: "tool_result", tool_use_id: call.id, content: invalidReportMessage(lastProblem), is_error: true });
+        continue;
+      }
+      stats.toolCalls++;
+      const outcome = await input.registry.execute(call.name, call.input);
+      results.push({ type: "tool_result", tool_use_id: call.id, content: outcome.text, ...(outcome.isError ? { is_error: true as const } : {}) });
+    }
+    messages.push({ role: "user", content: results });
+  }
+
+  return lastProblem !== undefined
+    ? fail("invalid_output", `after ${stats.iterations} iterations the last answer was rejected: ${lastProblem}`)
+    : fail("iteration_cap", `no report submitted within ${deps.maxIterations} iterations`);
+}

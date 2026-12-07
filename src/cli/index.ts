@@ -1,5 +1,5 @@
 import { Command } from "commander";
-import { isChangePilotError } from "../utils/error.js";
+import { BUDGET_EXCEEDED, isChangePilotError } from "../utils/error.js";
 import { log, setLogLevel } from "../utils/logger.js";
 import { registerAnalyze } from "./commands/analyze.js";
 import { registerClean } from "./commands/clean.js";
@@ -25,7 +25,11 @@ export async function runCli(argv: string[]): Promise<void> {
   try {
     await buildProgram().parseAsync(argv);
   } catch (err) {
-    if (isChangePilotError(err)) {
+    if (isChangePilotError(err) && err.code === BUDGET_EXCEEDED) {
+      // spend limit reached (ARCH 14): exit code 3
+      log.error(err.message);
+      process.exitCode = 3;
+    } else if (isChangePilotError(err)) {
         // expected failure: message only, no stack
       log.error(err.message);
       process.exitCode = 1;

@@ -15,6 +15,9 @@ export const evalError  = makeErrorFactory("EVALUATION ERROR");
 export const workSpaceError = makeErrorFactory("WORK SPACE ERROR");
 export const ingestionError = makeErrorFactory("INGESTION ERROR");
 export const toolError = makeErrorFactory("TOOL ERROR");
+// Spend limit reached (ARCH 8, 14): the CLI maps this code to exit code 3.
+export const BUDGET_EXCEEDED = "BUDGET_EXCEEDED";
+export const budgetError = makeErrorFactory(BUDGET_EXCEEDED);
 
 
 

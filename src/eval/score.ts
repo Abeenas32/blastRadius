@@ -17,6 +17,9 @@ export type CaseResult = {
   baselineAttempted: boolean;
   // did config A return schema-valid JSON?
   validOutput: boolean; 
+  // config C (classifier + agent, no verification). attempted = the agent step was part of this run;
+  // predictedFile is the first failure group's root cause; undefined = no valid report (counts as wrong).
+  agent: { attempted: boolean; predictedFile: string | undefined; validOutput: boolean; outcome: string | undefined };
   costUsd: number;
   ms: number;
   error: string | undefined;
@@ -43,6 +46,15 @@ export function rootCauseAccuracy(results: readonly CaseResult[]): Ratio {
   return ratio(correct.length, scored.length);
 }
 
+/** Root-cause accuracy of config C: same rule as A, on the agent's answer. No valid report counts as wrong. */
+export function agentRootCauseAccuracy(results: readonly CaseResult[]): Ratio {
+  const scored = results.filter((r) => r.agent.attempted && r.expectedFile !== undefined);
+  const correct = scored.filter(
+    (r) => r.agent.predictedFile !== undefined && normalizePath(r.agent.predictedFile) === normalizePath(r.expectedFile!),
+  );
+  return ratio(correct.length, scored.length);
+}
+
 export const droppedCases = (results: readonly CaseResult[]): string[] => [
   ...new Set(results.filter((r) => r.actual === "ERROR").map((r) => r.caseId)),
 ];
@@ -65,11 +77,16 @@ export function formatSummary(results: readonly CaseResult[]): string {
   for (const source of ["real", "injected"] as const) {
     const rs = results.filter((r) => r.source === source);
     if (rs.length === 0) continue;
-    const range = acrossRuns(rs, rootCauseAccuracy);
-    const rc = rootCauseAccuracy(rs);
+    // mean and range across runs, or n/a when that config did not run on this subset
+    const across = (metric: (rs: readonly CaseResult[]) => Ratio): string => {
+      if (metric(rs).total === 0) return "n/a";
+      const range = acrossRuns(rs, metric);
+      return `${range.mean.toFixed(1)}% mean over ${range.runs} run(s), range ${range.min.toFixed(1)}-${range.max.toFixed(1)}% (${metric(rs).total} scored)`;
+    };
     lines.push(
       `[${source}] classification (B): ${fmt(classificationAccuracy(rs.filter((r) => r.run === 0)))}`,
-      `[${source}] root cause, naive baseline (A): ${rc.total === 0 ? "n/a" : `${range.mean.toFixed(1)}% mean over ${range.runs} run(s), range ${range.min.toFixed(1)}-${range.max.toFixed(1)}%`}`,
+      `[${source}] root cause, naive baseline (A): ${across(rootCauseAccuracy)}`,
+      `[${source}] root cause, agent without verification (C): ${across(agentRootCauseAccuracy)}`,
     );
   }
   const dropped = droppedCases(results);

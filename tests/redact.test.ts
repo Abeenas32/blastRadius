@@ -1,7 +1,7 @@
 // P2.4: secret redaction. Each known token format is removed, ordinary code is left alone, redacting twice
 // changes nothing, and a planted key never reaches stored evidence or the request body sent to the provider.
 import { describe, expect, it } from "vitest";
-import { createAnthropicChat } from "../src/agent/llm.js";
+import { createChat } from "../src/agent/llm.js";
 import { createEvidenceStore } from "../src/evidence/store.js";
 import { redact, redactDeep } from "../src/security/redact.js";
 
@@ -89,7 +89,7 @@ describe("redaction on every path where evidence or prompts are produced (P2.4 D
       return new Response(JSON.stringify({ content: [{ type: "text", text: "ok" }], stop_reason: "end_turn", usage: { input_tokens: 1, output_tokens: 1 } }));
     }) as unknown as typeof fetch;
 
-    const chat = createAnthropicChat({ apiKey: ownKey, fetchFn: fakeFetch });
+    const chat = createChat({ provider: "anthropic", apiKey: ownKey }, { fetchFn: fakeFetch });
     await chat({
       model: "m",
       system: `system ${ownKey}`,

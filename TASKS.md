@@ -2,7 +2,7 @@
 
 Legend: `[x]` done · `[ ]` todo · each task has **Done when** (objective check). Tick only when true.
 Gate/kill numbers come from spec section 12 and are fixed. Tests go in `tests/`.
-Status as of 8 Dec 2026: Phases 0 and 1 reported complete (P0.7, P1.4b, P1.7 still open); Phase 2: P2.1–P2.6 done, P2.7–P2.10 open.
+Status as of 8 Dec 2026: Phases 0 and 1 reported complete (P0.7, P1.4b, P1.7 still open); Phase 2: P2.1–P2.9 done; P2.10 code done, scoring config C on the full set waits for a real run.
 `npm run check` = typecheck + tests. Classifier spec rows are tested in tests/classifier.test.ts.
 Before ticking Phase 0/1 boxes below, re-verify each "Done when" once (cheap, catches silent drift).
 
@@ -44,13 +44,19 @@ Before ticking Phase 0/1 boxes below, re-verify each "Done when" once (cheap, ca
   Done when (tests): path traversal `../`, absolute path, symlink-to-outside, `.git/`, `.env`, oversize file all rejected. (tests/tools.test.ts)
   Note: tools read git objects (`git show` / `git ls-tree` / `git grep` at a commit), not the worktree filesystem.
   Symlinks are detected by mode 120000 and refused, so the realpath guard of ARCH 7 is not needed on this path.
-- [ ] P2.7 agent/llm.ts (only provider file): pinned model constants, spend ledger, cache with runIndex, retries with backoff on 429/5xx.
-  Done when: budget abort at USD 50 proven with a mocked ledger.
-- [ ] P2.8 agent/prompts.ts: untrusted-data framing for tool output.
-- [ ] P2.9 agent/loop.ts: cap 12, token budget, zod-validated final answer.
-  Done when: forced infinite tool-calling stops at cap; invalid JSON -> controlled failure, not crash.
+- [x] P2.7 agent/llm.ts (only provider file): pinned model constants, spend ledger, cache with runIndex, retries with backoff on 429/5xx.
+  Done when: budget abort at USD 50 proven with a mocked ledger. (tests/llm.test.ts)
+  Providers: free OpenAI-compatible endpoint (NVIDIA, default, dev only) or Anthropic (pinned, reportable).
+  Keys come from .env (see .env.example); ledger in agent/spend.ts, file `<workDir>/spend-ledger.jsonl`.
+- [x] P2.8 agent/prompts.ts: untrusted-data framing for tool output. (tests/agent.test.ts)
+- [x] P2.9 agent/loop.ts: cap 12, token budget, zod-validated final answer.
+  Done when: forced infinite tool-calling stops at cap; invalid JSON -> controlled failure, not crash. (tests/agent.test.ts)
 - [ ] P2.10 Orchestrator: wire steps 5–6. Score config C.
   Done when: one case yields a schema-valid report; config C scored on full set.
+  - [x] Wired: agent/investigate.ts + orchestrator investigateRun/buildTargets; `analyze` runs the agent;
+        `eval --agent` scores C. One case -> schema-valid report proven with a scripted model (tests/agent.test.ts).
+  - [ ] Score C on the full set: needs a real run (`.env` with a key, then `eval --agent`). Free-model scores are
+        dev-only; the reported C number needs the pinned Anthropic model.
 
 ## Phase 3 — Verification (days 12–13)
 - [ ] P3.1 verify/citations.ts. Tests: fabricated id, wrong quote, missing quote, ANSI/whitespace/path-separator

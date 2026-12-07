@@ -1,6 +1,9 @@
 import type { CompleteFn, LlmResponse } from "../agent/llm.js";
+import { buildEvidenceEntry } from "../evidence/store.js";
 import type { EvidenceEntry } from "../evidence/types.js";
-import { RootCauseReportSchema, type RootCauseReport } from "../report/schema.js";
+import { parseReport } from "../report/parse.js";
+import { redact } from "../security/redact.js";
+import type { RootCauseReport } from "../report/schema.js";
 import type { LlmCache } from "../utils/llmCache.js";
 import { truncateWithMarker } from "../utils/text.js";
 
@@ -34,18 +37,6 @@ export function buildBaselinePrompt(diff: string, failureLog: string): string {
   ].join("\n");
 }
 
-/** Pull the first JSON object out of the model's text (tolerates ```json fences and stray prose). */
-export function extractJsonObject(text: string): unknown {
-  const start = text.indexOf("{");
-  const end = text.lastIndexOf("}");
-  if (start === -1 || end <= start) return undefined;
-  try {
-    return JSON.parse(text.slice(start, end + 1));
-  } catch {
-    return undefined;
-  }
-}
-
 export type BaselineResult = {
   report: RootCauseReport | undefined; // undefined = the output did not match the schema (counts as wrong)
   error: string | undefined; // why `report` is undefined
@@ -64,25 +55,23 @@ export type BaselineContext = {
 };
 
 export async function runBaseline(input: { diff: string; failureLog: string }, ctx: BaselineContext): Promise<BaselineResult> {
-  // Truncate BEFORE storing: the stored evidence must equal what the model actually saw.
-  const diff = truncateWithMarker(input.diff, ctx.maxDiffChars);
-  const failureLog = truncateWithMarker(input.failureLog, ctx.maxLogChars);
-  const evidence: EvidenceEntry[] = [
-    { id: "diff", kind: "diff", raw: diff },
-    { id: "failure-log", kind: "failure-log", raw: failureLog },
-  ];
+  // Redact, then truncate, then store; the prompt is built FROM the stored entries, so the evidence equals
+  // exactly what the model saw (ARCH 7, 10).
+  const diff = buildEvidenceEntry({
+    id: "diff", kind: "diff", source: "baseline prompt: PR diff", raw: truncateWithMarker(redact(input.diff), ctx.maxDiffChars),
+  });
+  const failureLog = buildEvidenceEntry({
+    id: "failure-log", kind: "failure-log", source: "baseline prompt: failure log", raw: truncateWithMarker(redact(input.failureLog), ctx.maxLogChars),
+  });
+  const evidence: EvidenceEntry[] = [diff, failureLog];
 
-  const request = { model: ctx.model, system: SYSTEM, prompt: buildBaselinePrompt(diff, failureLog), maxTokens: 2000, runIndex: ctx.runIndex };
+  const request = { model: ctx.model, system: SYSTEM, prompt: buildBaselinePrompt(diff.raw, failureLog.raw), maxTokens: 2000, runIndex: ctx.runIndex };
   // Cache lookup: identical request => stored answer, free and reproducible (section 6.4).
   const { value, hit } = await ctx.cache.getOrCompute<LlmResponse>(request, () => ctx.complete(request));
 
   const usage = { inputTokens: value.inputTokens, outputTokens: value.outputTokens };
-  const json = extractJsonObject(value.text);
-  if (json === undefined) return { report: undefined, error: "no JSON object in the model output", evidence, usage, cached: hit };
-
-  const parsed = RootCauseReportSchema.safeParse(json);
-  if (!parsed.success) {
-    return { report: undefined, error: `schema mismatch: ${parsed.error.issues[0]?.message ?? "unknown"}`, evidence, usage, cached: hit };
-  }
-  return { report: parsed.data, error: undefined, evidence, usage, cached: hit };
+  // Same parser as the agent (layer 1), so A and C are held to the same output rules.
+  const parsed = parseReport(value.text);
+  if ("error" in parsed) return { report: undefined, error: parsed.error, evidence, usage, cached: hit };
+  return { report: parsed.report, error: undefined, evidence, usage, cached: hit };
 }

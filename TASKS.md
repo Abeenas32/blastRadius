@@ -1,0 +1,108 @@
+# TASKS.md — ChangePilot v0.1
+
+Legend: `[x]` done · `[ ]` todo · each task has **Done when** (objective check). Tick only when true.
+Gate/kill numbers come from spec section 12 and are fixed. Tests go in `tests/`.
+Status as of 8 Dec 2026: Phases 0 and 1 reported complete (P0.7, P1.4b, P1.7 still open); Phase 2: P2.1–P2.6 done, P2.7–P2.10 open.
+`npm run check` = typecheck + tests. Classifier spec rows are tested in tests/classifier.test.ts.
+Before ticking Phase 0/1 boxes below, re-verify each "Done when" once (cheap, catches silent drift).
+
+## Phase 0 — Foundation and eval data  [x]
+- [x] P0.1 Scaffolding: package.json, tsconfig (strict), vitest config, .gitignore, example rc. Done when: `npm run check` green.
+- [x] P0.2 util: logger, errors, hash, normalize, llmCache. Done when: unit tests pass.
+- [x] P0.3 config schema + loader (zod, unknown keys rejected). Done when: bad config -> exit code 2.
+- [x] P0.4 CLI skeleton + `--help`. Done when: `changepilot --help` works.
+- [x] P0.5 Dockerfile.eval. Done when: builds; runs as non-root.
+- [x] P0.6 Eval cases (real + injected). Done when (K1, day 4): >= 8 real and >= 10 injected verified at both commits.
+- [ ] P0.7 **[ADDED]** Hardening pass (do once, 30 min):
+  - [ ] llmCache key includes `runIndex`.
+  - [ ] `normalizePath` converts `\` to `/`; used by scorer too.
+  - [ ] Worktree base dir is in WSL FS, not `/mnt/c`.
+  Done when: a test proves two runIndex values give different cache keys.
+
+## Phase 1 — Ground truth, baseline, first scores  [x]
+- [x] P1.1 ingestion: github.ts, git.ts (refs/pull/N/head, merge-base), diff.ts.
+- [x] P1.2 workspace: worktree.ts (finally-cleanup), install.ts, `clean` command.
+- [x] P1.3 testing: runner (execa), jest/vitest parsers, rerun (3x at both commits).
+- [x] P1.4 classifier + tests. Done when: every spec row tested.
+- [ ] P1.4b **[ADDED]** Totality: add `UNCLASSIFIABLE` and the cartesian-product test (ARCH 5.1). Done when: no input pair throws or returns undefined.
+- [x] P1.5 eval runner, scorer, baseline (config A), `eval` command.
+- [x] P1.6 Gate K2/K3 (day 8). Done when: classifier >= 90% on full set (12 real + 20 injected); A scored; K3 decision recorded in README.
+- [ ] P1.7 **[ADDED]** Record in README, before seeing config E: what you will do if A >= 90% (K4 becomes impossible). See ARCH 11.
+
+## Phase 2 — Evidence, tools, agent loop (days 9–11)  [in progress]
+- [x] P2.1 evidence/types.ts + store.ts (immutable entries, sequential ids, raw + normalized).
+  Done when: test shows entry cannot be mutated and ids are unique. (tests/evidence.test.ts)
+- [x] P2.2 report/schema.ts (zod, section 4 types, no classification field).
+  Done when: free text and extra keys rejected in tests. (tests/reportSchema.test.ts)
+- [x] P2.3 testing/cluster.ts (normalized signature, max 3 clusters, remainder listed unanalyzed).
+  Done when: same normalized error -> one cluster; 4th cluster listed, not analyzed. (tests/cluster.test.ts)
+- [x] P2.4 security/redact.ts early (moved up from Phase 5). **[ADDED]** The registry stores evidence and
+  prompts go to an LLM from day 1, so redaction must exist first.
+  Done when: planted fake key removed from a string, from evidence raw, and from the LLM request body (test). (tests/redact.test.ts)
+- [x] P2.5 tools registry: stores every result via redact -> truncate(with marker) -> store. (tests/tools.test.ts)
+- [x] P2.6 tools: getDiff, getFailure, readFile, searchCode.
+  Done when (tests): path traversal `../`, absolute path, symlink-to-outside, `.git/`, `.env`, oversize file all rejected. (tests/tools.test.ts)
+  Note: tools read git objects (`git show` / `git ls-tree` / `git grep` at a commit), not the worktree filesystem.
+  Symlinks are detected by mode 120000 and refused, so the realpath guard of ARCH 7 is not needed on this path.
+- [ ] P2.7 agent/llm.ts (only provider file): pinned model constants, spend ledger, cache with runIndex, retries with backoff on 429/5xx.
+  Done when: budget abort at USD 50 proven with a mocked ledger.
+- [ ] P2.8 agent/prompts.ts: untrusted-data framing for tool output.
+- [ ] P2.9 agent/loop.ts: cap 12, token budget, zod-validated final answer.
+  Done when: forced infinite tool-calling stops at cap; invalid JSON -> controlled failure, not crash.
+- [ ] P2.10 Orchestrator: wire steps 5–6. Score config C.
+  Done when: one case yields a schema-valid report; config C scored on full set.
+
+## Phase 3 — Verification (days 12–13)
+- [ ] P3.1 verify/citations.ts. Tests: fabricated id, wrong quote, missing quote, ANSI/whitespace/path-separator
+  differences, quote spanning truncation marker, too-short quote, `rootCause.file` absent from cited evidence.
+- [ ] P3.2 verify/entailment.ts (haiku; input = quotes + statement only; log every verdict).
+  Done when: test asserts the prompt contains nothing but those two inputs.
+- [ ] P3.3 verify/gate.ts: layers combined, retry <= 2 with failure reasons fed back, then INSUFFICIENT_EVIDENCE.
+  Done when: test shows exactly 3 total attempts max.
+- [ ] P3.4 Orchestrator step 7. Score D and E.
+  Done when: fabricated id and mismatched quote rejected end-to-end.
+
+## Gate 2 (day 14) — decision only, no new code
+- [ ] G2.1 Record in README: E vs A on combined and on **real-only**; INSUFFICIENT rate; verified-but-wrong.
+- [ ] G2.2 K4: E beats A by >= 10 pts combined and not lower on real? If not -> branch A.
+- [ ] G2.3 K5: INSUFFICIENT > 40%? Fix quote normalization/evidence formatting first.
+- [ ] G2.4 K6: >= 3 wrong/INSUFFICIENT cases and >= 1/3 with root cause in a file never read? Only then branch B.
+
+## Phase 4 — Branch (days 15–19)
+### Branch A (default)
+- [ ] P4A.1 eval/errors.md: taxonomy of every wrong/INSUFFICIENT case (retrieval, tool limit, prompt, quote mismatch, entailment).
+- [ ] P4A.2 Fix top causes one at a time; re-score after each; keep a change log of score deltas.
+- [ ] P4A.3 Hand-check 20 entailment verdicts; record disagreement rate.
+### Branch B (only if K6 passes)
+- [ ] P4B.1 analysis/project.ts (ts-morph via tsconfig; file-count limit fails clearly).
+- [ ] P4B.2 changedSymbols.ts, graph.ts (graphology, weights as in spec), blastRadius.ts (budget 50).
+- [ ] P4B.3 tools/getNeighbors.ts + fixture-repo tests.
+- [ ] P4B.4 Score F vs E. K7 decides keep or flag. Report null result honestly.
+
+## Phase 5 — Output and safety (day 20)
+- [ ] P5.1 Extend redaction to report outputs (gitleaks-style regex set). Done when: planted fake secret absent from JSON, Markdown, CLI, cache and logs.
+- [ ] P5.2 report/render.ts + write.ts (chalk, ora, cli-table3, boxen). Done when: all 3 formats generated.
+- [ ] P5.3 Orchestrator steps 8–9. Done when: Ctrl+C mid-run leaves no worktree.
+- [ ] P5.4 Exit codes 0/1/2/3 implemented and tested.
+- [ ] P5.5 Container hardening: non-root, cap-drop, no-new-privileges, pids/mem limits, test phase `--network none`.
+  Done when: a fixture test that tries outbound network fails inside the container.
+
+## Day 21 — Feature freeze (K8)
+- [ ] Anything unfinished moves to "future work" in README. No new features.
+
+## Phase 6 — Measure and ship (days 22–25)
+- [ ] P6.1 eval/report.ts generates the section 6.5 table (case counts, real vs injected, dropped count).
+- [ ] P6.2 Final runs: 3 runs/case/config with distinct runIndex; mean and range. If budget lacks, 1 run and say so (K9).
+- [ ] P6.3 Failure analysis of final results.
+- [ ] P6.4 README: claim, table, limits, decisions made at each gate with the day, "12 PRs is not a benchmark".
+- [ ] P6.5 Fresh clone -> `npm ci` -> `npm run check` -> one demo case, in a clean container.
+- [ ] P6.6 Demo recording. Buffer for slippage.
+
+## Release checklist (every box must be true)
+- [ ] `npm run check` green on a clean clone
+- [ ] `npm audit` reviewed; lockfile committed; versions pinned
+- [ ] No secret in repo history (`git log -p` scan), cache, logs, reports
+- [ ] No class/`this`/`any` in `src/` (grep)
+- [ ] Every invariant in CLAUDE.md has a test
+- [ ] Spend ledger total < USD 50
+- [ ] README limits section matches ARCH section 15

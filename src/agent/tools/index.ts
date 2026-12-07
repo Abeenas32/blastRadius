@@ -1,4 +1,5 @@
 import { fenceEvidence, type EvidenceStore } from "../../evidence/store.js";
+import { redact } from "../../security/redact.js";
 import { truncateWithMarker } from "../../utils/text.js";
 import type { ToolDefinition } from "../llm.js";
 import { getDiff } from "./getDiff.js";
@@ -41,8 +42,9 @@ export function createToolRegistry(ctx: ToolContext, store: EvidenceStore, maxTo
         isError = true;
       }
     }
-    // Cut BEFORE storing: the stored evidence must equal what the model is shown (marker included).
-    const entry = store.add({ kind: "tool", source: describeCall(name, input), raw: truncateWithMarker(raw, maxToolChars), isError });
+    // redact -> truncate -> store (ARCH 7). Redacting first means a secret cut in half by truncation is still caught,
+    // and cutting BEFORE storing means the stored evidence equals what the model is shown (marker included).
+    const entry = store.add({ kind: "tool", source: describeCall(name, input), raw: truncateWithMarker(redact(raw), maxToolChars), isError });
     return { evidenceId: entry.id, text: fenceEvidence(entry), isError };
   }
 

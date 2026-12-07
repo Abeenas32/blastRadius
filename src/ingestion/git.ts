@@ -88,6 +88,25 @@ export async function ensureCommit(repoDir: string, sha: string): Promise<void> 
     });
 
     
+    // What a path is at one commit. `size` is the blob size in bytes; undefined for folders.
+    // "other" covers submodules and anything git stores that is not a plain file, folder or link.
+    export type TreeEntry = { kind: "file" | "symlink" | "dir" | "other"; size: number | undefined };
+
+    /**
+     * What `path` is at commit `sha`, WITHOUT reading it: `git ls-tree -l` gives the mode and the blob size.
+     * Used to refuse symlinks (never followed: a PR can commit a link to "/") and oversized files before reading.
+     */
+    export async function treeEntry(repoDir: string, sha: string, path: string): Promise<TreeEntry | undefined> {
+      const r = await readGit(repoDir, ["ls-tree", "-l", "--full-tree", sha, "--", path.replace(/\/+$/, "")]);
+      if (r.exitCode !== 0) throw ingestionError(`git ls-tree failed: ${String(r.stderr).slice(0, 200)}`);
+      const line = r.stdout.split("\n").find(Boolean);
+      if (line === undefined) return undefined; // empty output = the path does not exist at this commit
+      // Line format: "<mode> <type> <object id> <size>\t<path>". Mode 120000 = symlink, 040000 = folder, 100xxx = file.
+      const [mode, , , size] = line.split("\t")[0]!.split(/\s+/);
+      const kind = mode === "120000" ? "symlink" : mode === "040000" ? "dir" : mode?.startsWith("100") ? "file" : "other";
+      return { kind, size: size === "-" || size === undefined ? undefined : Number(size) };
+    }
+
     export async function showFile(repoDir: string, sha: string, path: string): Promise<string | undefined> {
       const r = await readGit(repoDir, ["show", `${sha}:${path}`]);
       if (r.isMaxBuffer) throw ingestionError(`"${path}" is too large to read (over 8 MB)`);
@@ -105,7 +124,9 @@ export async function ensureCommit(repoDir: string, sha: string): Promise<void> 
       pathspec: string | undefined,
       maxLines: number,
     ): Promise<{ lines: string[]; omitted: number }> {
-      const args = ["grep", "-n", "-I", "-F", "-i", "-e", query, sha, "--", ...(pathspec ? [pathspec] : [])];
+      // git grep on a commit searches stored blobs: symlinks are never followed (a link's blob is just its target text).
+      // Secret files are excluded even when no pathspec is given.
+      const args = ["grep", "-n", "-I", "-F", "-i", "-e", query, sha, "--", pathspec ?? ".", ":(exclude,glob)**/.env*"];
       const r = await readGit(repoDir, args);
       if (r.isMaxBuffer) throw ingestionError("too many matches: use a more specific query or a path");
       if (r.exitCode === 1) return { lines: [], omitted: 0 }; // git grep: exit 1 means "no match"

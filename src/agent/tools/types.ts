@@ -46,13 +46,28 @@ export function defineTool<S extends z.ZodType>(spec: {
   };
 }
 
-/** A path inside the repository: relative, forward slashes, no "..", no git pathspec magic (":(...)"). */
+/**
+ * A path inside the repository: relative, forward slashes, no "..", no git pathspec magic (":(...)").
+ * Every tool that takes a path uses this schema, so the model's input is checked once, here, before any git call.
+ * The first check keeps the path inside the repo; the second blocks secret files and git internals.
+ */
 export const repoPath = z
   .string()
   .min(1)
   .max(300)
-  .refine((p) => !p.startsWith("/") && !p.startsWith(":") && !p.includes("\0") && !p.includes("\\") && !p.split("/").includes(".."), {
-    message: "path must be relative to the repository root, use forward slashes, and contain no '..'",
+  .refine(
+    (p) =>
+      !p.startsWith("/") &&
+      !/^[A-Za-z]:/.test(p) && // Windows drive path
+      !p.startsWith(":") &&
+      !p.includes("\0") &&
+      !p.includes("\\") &&
+      !p.split("/").includes(".."),
+    { message: "path must be relative to the repository root, use forward slashes, and contain no '..'" },
+  )
+  // ARCH 7, step 4: secrets and git internals are never readable, whatever the path looks like.
+  .refine((p) => !p.split("/").some((seg) => seg === ".git" || seg.startsWith(".env")), {
+    message: "reading .git/ or .env files is not allowed",
   });
 
 /** Which commit to read: the PR head, or the baseline (for code the PR deleted or renamed). */

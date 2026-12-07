@@ -1,19 +1,8 @@
-// Step 5 of the pipeline: group failing tests by error signature so one agent run
-// explains many tests. Pure functions, no I/O.
+// Step 5 of the pipeline: group failing tests by error signature so one agent run explains many tests.
+// Pure functions, no I/O. The caller passes only the tests that need investigation.
 
-export type Failure = { id: string; message: string };
-export type Cluster = { signature: string; failures: Failure[] };
 import type { Classification } from "../classifier/types.js";
 import { normalizeFailure } from "../utils/normalize.js";
-
-/** The signature is the first two non-empty lines of the message, normalized and capped.
- *  Jest puts the error type and message there; stack traces (which differ per test) come later.
- *
- *  Lines are split BEFORE normalizing, one line at a time. The shared normalizer collapses
- *  whitespace (spec section 4), which would also collapse the newlines we split on. Doing it
- *  per line also drops lines that are only ANSI colour codes.
- *
- *  This is a heuristic. If the eval shows over- or under-merging, tune it here, in one place. */
 
 export type FailureTarget = {
   id: string; // "<file> :: <test name>"
@@ -22,13 +11,26 @@ export type FailureTarget = {
   failure: string; // normalized failure text
   rawFailure: string; // readable failure text (stack kept, paths repo-relative)
 };
+
+export type Cluster = { signature: string; targets: FailureTarget[] };
+
+export const MAX_CLUSTERS = 3;
+
+/**
+ * The signature is the first non-empty line of the failure (Jest/Vitest put the error type and message there;
+ * stack traces, which differ per test, come later), normalized, with string literals and numbers replaced by
+ * placeholders so "expected 1, got 2" and "expected 5, got 6" land in one cluster. Capped at 200 chars.
+ *
+ * The first line is found BEFORE normalizing: the shared normalizer collapses whitespace, newlines included.
+ * This is a heuristic; if the eval shows over- or under-merging, tune it here, in one place.
+ */
 export function errorSignature(t: Pick<FailureTarget, "failure" | "rawFailure">): string {
   const firstLine =
     (t.rawFailure || t.failure)
       .split("\n")
-      .map((l) => l.trim())
+      .map((l) => normalizeFailure(l))
       .find(Boolean) ?? "";
-  const signature = normalizeFailure(firstLine)
+  const signature = firstLine
     .replace(/(["'`]).*?\1/g, "<str>")
     .replace(/\b\d+(?:\.\d+)?\b/g, "<n>")
     .replace(/\s+/g, " ")
@@ -37,31 +39,24 @@ export function errorSignature(t: Pick<FailureTarget, "failure" | "rawFailure">)
   return signature || "(no failure text)";
 }
 
-export function signatureOf(message: string, normalize: (s: string) => string): string {
-  const lines = message.split("\n").map(normalize).filter(Boolean);
-  return lines.slice(0, 2).join(" | ").slice(0, 200) || "(empty failure message)";
-}
-
+/**
+ * Group targets by signature. The biggest clusters are analyzed (most tests explained per agent run, ties broken
+ * by signature so the order is identical on every run); clusters past `maxClusters` are returned as `unanalyzed`
+ * so the report can list them instead of dropping them silently.
+ */
 export function clusterFailures(
-  failures: readonly Failure[],
-  opts: { normalize: (s: string) => string; maxClusters?: number },
-): { clusters: Cluster[]; unanalyzed: Failure[] } {
-  const { normalize, maxClusters = 3 } = opts;
-
-  const groups = new Map<string, Failure[]>();
-  for (const f of failures) {
-    const sig = signatureOf(f.message, normalize);
-    groups.set(sig, [...(groups.get(sig) ?? []), f]);
+  targets: readonly FailureTarget[],
+  maxClusters: number = MAX_CLUSTERS,
+): { clusters: Cluster[]; unanalyzed: Cluster[] } {
+  const groups = new Map<string, FailureTarget[]>();
+  for (const t of targets) {
+    const sig = errorSignature(t);
+    groups.set(sig, [...(groups.get(sig) ?? []), t]);
   }
 
-  // Biggest cluster first (most tests explained per agent run); ties by signature so the
-  // order is identical on every run.
   const sorted = [...groups]
-    .map(([signature, fs]): Cluster => ({ signature, failures: fs }))
-    .sort((a, b) => b.failures.length - a.failures.length || a.signature.localeCompare(b.signature));
+    .map(([signature, ts]): Cluster => ({ signature, targets: [...ts].sort((a, b) => a.id.localeCompare(b.id)) }))
+    .sort((a, b) => b.targets.length - a.targets.length || a.signature.localeCompare(b.signature));
 
-  return {
-    clusters: sorted.slice(0, maxClusters),
-    unanalyzed: sorted.slice(maxClusters).flatMap((c) => c.failures),
-  };
+  return { clusters: sorted.slice(0, maxClusters), unanalyzed: sorted.slice(maxClusters) };
 }

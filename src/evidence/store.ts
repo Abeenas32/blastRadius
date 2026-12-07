@@ -1,3 +1,4 @@
+import { redact } from "../security/redact.js";
 import { normalizeForMatch } from "../utils/normalize.js";
 import { TRUNCATION_MARKER } from "../utils/text.js";
 import type { EvidenceEntry } from "./types.js";
@@ -10,33 +11,45 @@ export type EvidenceInit = {
   isError?: boolean | undefined;
 };
 
-/** Build one entry: keeps the raw text AND a normalized copy (section 4, layer 2). */
+/**
+ * Build one frozen entry: keeps the raw text AND a normalized copy (ARCH 6, layer 2).
+ * Secrets are redacted here too (ARCH 10), so nothing unredacted can ever be stored, whoever the caller is.
+ */
 export function buildEvidenceEntry(init: EvidenceInit): EvidenceEntry {
-  return {
+  const raw = redact(init.raw);
+  return Object.freeze({
     id: init.id,
     kind: init.kind,
-    source: init.source,
-    raw: init.raw,
-    normalized: normalizeForMatch(init.raw),
-    truncated: init.raw.includes(TRUNCATION_MARKER),
+    source: redact(init.source),
+    raw,
+    normalized: normalizeForMatch(raw),
+    truncated: raw.includes(TRUNCATION_MARKER),
     isError: init.isError === true,
-  };
+  });
 }
 
+/** "ev_001", "ev_002", ... (ARCH 4.1). Zero-padded so ids sort in the order they were added. */
+export const evidenceId = (n: number): string => `ev_${String(n).padStart(3, "0")}`;
+
 /**
- * One store per agent run. Ids are sequential (E1, E2, ...) so a claim can only cite something that
- * was really shown to the model during THIS run.
+ * One store per agent run. Ids are sequential so a claim can only cite something that was really shown to the
+ * model during THIS run. Entries are frozen; the store has no update or delete.
  */
 export function createEvidenceStore() {
   const entries = new Map<string, EvidenceEntry>();
 
+  // The store picks the id, never the caller, so ids stay sequential and unique within the run.
   function add(init: Omit<EvidenceInit, "id">): EvidenceEntry {
-    const entry = buildEvidenceEntry({ ...init, id: `E${entries.size + 1}` });
+    const entry = buildEvidenceEntry({ ...init, id: evidenceId(entries.size + 1) });
     entries.set(entry.id, entry);
     return entry;
   }
 
-  return { add, get: (id: string) => entries.get(id), all: () => [...entries.values()] };
+  return {
+    add,
+    get: (id: string): EvidenceEntry | undefined => entries.get(id),
+    all: (): readonly EvidenceEntry[] => [...entries.values()], // a copy: callers cannot change the store's list
+  };
 }
 
 export type EvidenceStore = ReturnType<typeof createEvidenceStore>;

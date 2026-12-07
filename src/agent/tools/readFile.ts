@@ -1,7 +1,11 @@
 import { z } from "zod";
-import { showFile } from "../../ingestion/git.js";
+import { showFile, treeEntry } from "../../ingestion/git.js";
 import { toolError } from "../../utils/error.js";
 import { defineTool, repoPath, versionSchema } from "./types.js";
+
+// Largest file the agent may read in one call (ARCH 7, step 4). Checked from git's stored blob size BEFORE the
+// file is read, so a huge generated or minified file never costs memory or tokens. Bigger files: use searchCode.
+export const MAX_FILE_BYTES = 256 * 1024;
 
 export const readFile = defineTool({
   name: "readFile",
@@ -15,6 +19,15 @@ export const readFile = defineTool({
   }),
   run: async (ctx, { path, version, startLine, endLine }) => {
     const sha = version === "pr" ? ctx.prSha : ctx.baselineSha;
+    // Look at what the path IS before reading it: refuse symlinks (never followed, so a PR cannot point us
+    // at "/etc/passwd"), anything that is not a file or folder, and files over the size cap.
+    const entry = await treeEntry(ctx.repoDir, sha, path);
+    if (entry === undefined) throw toolError(`"${path}" does not exist at the ${version} commit`);
+    if (entry.kind === "symlink") throw toolError(`"${path}" is a symbolic link; links are not followed`);
+    if (entry.kind === "other") throw toolError(`"${path}" is not a regular file`);
+    if (entry.size !== undefined && entry.size > MAX_FILE_BYTES) {
+      throw toolError(`"${path}" is ${entry.size} bytes, over the ${MAX_FILE_BYTES}-byte limit; use searchCode to find the part you need`);
+    }
     const text = await showFile(ctx.repoDir, sha, path);
     if (text === undefined) throw toolError(`"${path}" does not exist at the ${version} commit`);
     if (text.includes("\u0000")) return `(binary file, ${text.length} bytes: not shown)`;

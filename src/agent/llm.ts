@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { redactDeep } from "../security/redact.js";
 import { llmError } from "../utils/error.js";
 import type { LlmCache } from "../utils/llmCache.js";
 
@@ -64,7 +65,8 @@ function createPoster(opts: ClientOptions): (body: unknown) => Promise<unknown> 
   const baseDelayMs = opts.baseDelayMs ?? 1000;
 
   return async (body) => {
-    const payload = JSON.stringify(body);
+    // Last line of defence (ARCH 10): nothing leaves the machine unredacted, our own API key included.
+    const payload = JSON.stringify(redactDeep(body, [opts.apiKey]));
     for (let attempt = 0; ; attempt++) {
       const res = await doFetch("https://api.anthropic.com/v1/messages", {
         method: "POST",

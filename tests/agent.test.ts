@@ -147,20 +147,45 @@ describe("investigate + orchestrator wiring (P2.10)", () => {
     const { chat, seen } = scripted([() => ({ content: [toolUse("s", "submit_report", validReport)] })]);
     const { investigations, unanalyzed } = await investigate(
       { repoDir: ".", baselineSha: "x", prSha: "y", diffText: DIFF, classification: "REGRESSION", targets: [target] },
-      { ...deps(chat), maxClusters: 3, maxToolChars: 12_000 },
+      { ...deps(chat), maxClusters: 3, maxToolChars: 12_000, verify: { level: "none", maxRetries: 2, entailment: undefined } },
     );
     expect(unanalyzed).toEqual([]);
     expect(investigations).toHaveLength(1);
     const [inv] = investigations;
-    expect(inv!.outcome.ok).toBe(true);
-    if (!inv!.outcome.ok) return;
-    expect(RootCauseReportSchema.safeParse(inv!.outcome.report).success).toBe(true);
+    expect(inv!.result.status).toBe("verified");
+    if (inv!.result.status !== "verified") return;
+    expect(RootCauseReportSchema.safeParse(inv!.result.report).success).toBe(true);
 
     // ev_001 = failure output, ev_002 = the changed-files summary; both were in the first message.
     expect(inv!.evidence.map((e) => e.source.split(" ")[0])).toEqual(["getFailure", "getDiff"]);
     const first = seen[0]!.messages[0]!.content as string;
     expect(first).toContain('<evidence id="ev_001"');
     expect(first).toContain("expected -1 to be 3");
+  });
+
+  // P3.4 Done when: a fabricated id and a mismatched quote are rejected end-to-end (investigate -> gate -> verifier).
+  it.each([
+    ["a fabricated evidence id", { evidenceId: "ev_077", quote: "src/math.ts" }],
+    ["a mismatched quote", { evidenceId: "ev_002", quote: "src/math.ts was deleted entirely" }],
+  ])("step 7 rejects %s end-to-end: INSUFFICIENT_EVIDENCE after 3 attempts", async (_name, ref) => {
+    const bad = { ...validReport, claims: [{ statement: "The PR broke add.", evidence: [ref] }] };
+    const { chat, seen } = scripted([() => ({ content: [toolUse("s", "submit_report", bad)] })]);
+    const { investigations } = await investigate(
+      { repoDir: ".", baselineSha: "x", prSha: "y", diffText: DIFF, classification: "REGRESSION", targets: [target] },
+      { ...deps(chat), maxClusters: 3, maxToolChars: 12_000, verify: { level: "citations", maxRetries: 2, entailment: undefined } },
+    );
+    expect(investigations[0]!.result).toMatchObject({ status: "insufficient_evidence", attempts: 3 });
+    expect(seen).toHaveLength(3);
+  });
+
+  it("step 7 accepts the same claim when it cites real text from the changed-files list", async () => {
+    const ok = { ...validReport, claims: [{ statement: "The PR changed src/math.ts.", evidence: [{ evidenceId: "ev_002", quote: "src/math.ts" }] }] };
+    const { chat } = scripted([() => ({ content: [toolUse("s", "submit_report", ok)] })]);
+    const { investigations } = await investigate(
+      { repoDir: ".", baselineSha: "x", prSha: "y", diffText: DIFF, classification: "REGRESSION", targets: [target] },
+      { ...deps(chat), maxClusters: 3, maxToolChars: 12_000, verify: { level: "citations", maxRetries: 2, entailment: undefined } },
+    );
+    expect(investigations[0]!.result).toMatchObject({ status: "verified", attempts: 1 });
   });
 
   it("buildTargets keeps only tests that need investigation, with their PR failure text", () => {

@@ -1,5 +1,7 @@
 import { join } from "node:path";
 import { completeFromChat, createChat, withChatCache, type ChatFn, type CompleteFn } from "../agent/llm.js";
+import type { InvestigateDeps } from "../agent/investigate.js";
+import type { VerifyLevel } from "../verify/gate.js";
 import { createSpendLedger, withSpendLedger, type SpendLedger } from "../agent/spend.js";
 import { resolveLlmSettings, type LlmSettings } from "../config/llmEnv.js";
 import type { Config } from "../config/schema.js";
@@ -25,6 +27,7 @@ export async function setupLlm(config: Config, env: Record<string, string | unde
 
   // Check the price before any call: a paid model without a price must fail now, not halfway through a run.
   settings.priceFor(settings.models.agent);
+  settings.priceFor(settings.models.entailment);
 
   const ledger = await createSpendLedger({ file: join(config.workDir, "spend-ledger.jsonl"), limitUsd: config.budgetUsd });
   const paid = withSpendLedger(createChat(settings.provider), ledger, settings.priceFor);
@@ -36,4 +39,31 @@ export async function setupLlm(config: Config, env: Record<string, string | unde
     log.warn("development model (free endpoint): results are for development only, not for the reported table (ARCH 8)");
   }
   return { settings, chat: withChatCache(paid, cache), complete: completeFromChat(paid), cache, ledger };
+}
+
+/** Max output tokens for one entailment verdict: a boolean and one sentence. */
+const ENTAILMENT_MAX_TOKENS = 300;
+
+/**
+ * Agent + verification settings for one investigation, from the config (one place, used by analyze and eval).
+ * The entailment model shares the cached, ledgered chat, so its verdicts replay for free and its spend is counted.
+ */
+export function investigateDeps(llm: LlmSetup, config: Config, level: VerifyLevel): Omit<InvestigateDeps, "runIndex"> {
+  return {
+    chat: llm.chat,
+    model: llm.settings.models.agent,
+    maxIterations: config.maxIterations,
+    tokenBudget: config.agentTokenBudget,
+    maxOutputTokens: config.agentMaxOutputTokens,
+    maxClusters: config.maxClusters,
+    maxToolChars: config.maxToolChars,
+    verify: {
+      level,
+      maxRetries: config.maxRetries,
+      entailment:
+        level === "full"
+          ? { complete: completeFromChat(llm.chat), model: llm.settings.models.entailment, maxTokens: ENTAILMENT_MAX_TOKENS }
+          : undefined,
+    },
+  };
 }

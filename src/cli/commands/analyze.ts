@@ -1,9 +1,8 @@
 import { InvalidArgumentError, type Command } from "commander";
-import { needsInvestigation } from "../../classifier/types.js";
 import { loadConfig } from "../../config/load.js";
 import { analyze } from "../../orchestrator/orchestrator.js";
 import type { AnalyzeResult } from "../../orchestrator/types.js";
-import { setupLlm } from "../llmSetup.js";
+import { investigateDeps, setupLlm } from "../llmSetup.js";
 
 function parsePositiveInt(value: string): number {
   const n = Number(value);
@@ -31,15 +30,21 @@ function formatResult(r: AnalyzeResult): string {
   if (r.investigationSkipped) lines.push("", `Root cause: not investigated (${r.investigationSkipped})`);
   for (const [i, inv] of r.investigations.entries()) {
     lines.push("", `Failure group ${i + 1} (${inv.testIds.length} test(s)): ${inv.signature}`);
-    if (!inv.outcome.ok) {
-      lines.push(`  no report: ${inv.outcome.reason} (${inv.outcome.detail})`);
+    const res = inv.result;
+    if (res.status === "no_report") {
+      lines.push(`  no report: ${res.agent.reason} (${res.agent.detail})`);
       continue;
     }
-    // Phase 3 verifies these citations; until then they are the model's claims, not yet checked.
-    const { report } = inv.outcome;
-    lines.push(`  Root cause (unverified): ${report.rootCause.file}${report.rootCause.symbol ? ` :: ${report.rootCause.symbol}` : ""}`);
+    if (res.status === "insufficient_evidence") {
+      lines.push(`  INSUFFICIENT_EVIDENCE after ${res.attempts} attempt(s). The last report failed verification:`);
+      for (const p of res.problems) lines.push(`  - ${p}`);
+      continue;
+    }
+    const { report } = res;
+    lines.push(`  Root cause (verified, ${res.attempts} attempt(s)): ${report.rootCause.file}${report.rootCause.symbol ? ` :: ${report.rootCause.symbol}` : ""}`);
     lines.push(`  ${report.summary}`);
     for (const c of report.claims) lines.push(`  - ${c.statement}  [${c.evidence.map((e) => e.evidenceId).join(", ")}]`);
+    for (const u of report.unverified ?? []) lines.push(`  ? unverified: ${u}`);
   }
   for (const u of r.unanalyzed) lines.push(`  not analyzed (cluster limit): ${u.targets.length} test(s): ${u.signature}`);
   return lines.join("\n");
@@ -57,21 +62,10 @@ export function registerAnalyze(program: Command): void {
       const config = await loadConfig({ cwd: flags.repo, configPath: flags.config });
       // No key = classification only; the report says the agent step was skipped.
       const llm = await setupLlm(config);
-      const agent = llm && {
-        chat: llm.chat,
-        model: llm.settings.models.agent,
-        runIndex: 0,
-        maxIterations: config.maxIterations,
-        tokenBudget: config.agentTokenBudget,
-        maxOutputTokens: config.agentMaxOutputTokens,
-        maxClusters: config.maxClusters,
-        maxToolChars: config.maxToolChars,
-      };
+      // The product runs full verification (config E): every claim is checked before it is shown.
+      const agent = llm && { ...investigateDeps(llm, config, "full"), runIndex: 0 };
       const result = await analyze({ repoPath: flags.repo, prNumber: flags.pr, config, agent });
       // Only the final report goes to stdout (logs go to stderr).
       console.log(flags.json ? JSON.stringify(result, null, 2) : formatResult(result));
-      if (!flags.json && needsInvestigation(result.classification) && result.investigations.some((i) => i.outcome.ok)) {
-        console.log("\nCitations are not verified yet (Phase 3).");
-      }
     });
 }

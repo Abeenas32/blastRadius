@@ -3,11 +3,13 @@ import { createEvidenceStore } from "../evidence/store.js";
 import type { EvidenceEntry } from "../evidence/types.js";
 import { clusterFailures, type Cluster, type FailureTarget } from "../testing/cluster.js";
 import { log } from "../utils/logger.js";
-import { runAgent, type AgentDeps, type AgentOutcome } from "./loop.js";
+import type { EntailmentDeps } from "../verify/entailment.js";
+import { verifyWithRetry, type VerifiedOutcome, type VerifyLevel } from "../verify/gate.js";
+import type { AgentDeps } from "./loop.js";
 import { buildInvestigationMessage } from "./prompts.js";
 import { createToolRegistry } from "./tools/index.js";
 
-// Pipeline steps 5-6: cluster the failures, then run one agent investigation per cluster (at most maxClusters).
+// Pipeline steps 5-7: cluster the failures, then run one verified agent investigation per cluster (at most maxClusters).
 // Each investigation gets its OWN evidence store, so a claim can only cite what was shown in that investigation.
 
 export type InvestigateInput = {
@@ -19,13 +21,19 @@ export type InvestigateInput = {
   targets: readonly FailureTarget[]; // the failing tests that need investigation
 };
 
-export type InvestigateDeps = AgentDeps & { maxClusters: number; maxToolChars: number };
+export type VerifySettings = {
+  level: VerifyLevel; // none = config C, citations = D, full = E (the product default)
+  maxRetries: number;
+  entailment: Omit<EntailmentDeps, "runIndex"> | undefined; // runIndex comes from the agent deps
+};
+
+export type InvestigateDeps = AgentDeps & { maxClusters: number; maxToolChars: number; verify: VerifySettings };
 
 export type Investigation = {
   signature: string;
   testIds: string[];
-  outcome: AgentOutcome;
-  evidence: readonly EvidenceEntry[]; // everything the model was shown: Phase 3 verifies citations against it
+  result: VerifiedOutcome; // step 7's verdict on the agent's report
+  evidence: readonly EvidenceEntry[]; // everything the model was shown; citations were checked against it
 };
 
 export async function investigate(
@@ -54,9 +62,19 @@ export async function investigate(
       seededEvidence: seeded.map((s) => s.text),
     });
 
-    const outcome = await runAgent(deps, { registry, firstMessage });
-    if (!outcome.ok) log.warn(`cluster ${i + 1}: no report (${outcome.reason}: ${outcome.detail})`);
-    investigations.push({ signature: cluster.signature, testIds: cluster.targets.map((t) => t.id), outcome, evidence: store.all() });
+    const { verify, maxClusters: _c, maxToolChars: _t, ...agent } = deps;
+    const result = await verifyWithRetry(
+      {
+        agent,
+        level: verify.level,
+        maxRetries: verify.maxRetries,
+        entailment: verify.entailment && { ...verify.entailment, runIndex: deps.runIndex },
+      },
+      { registry, firstMessage, evidence: () => store.all() },
+    );
+    if (result.status === "no_report") log.warn(`cluster ${i + 1}: no report (${result.agent.reason}: ${result.agent.detail})`);
+    if (result.status === "insufficient_evidence") log.warn(`cluster ${i + 1}: INSUFFICIENT_EVIDENCE after ${result.attempts} attempts`);
+    investigations.push({ signature: cluster.signature, testIds: cluster.targets.map((t) => t.id), result, evidence: store.all() });
   }
   if (unanalyzed.length > 0) log.info(`${unanalyzed.length} more failure group(s) listed but not analyzed (max ${deps.maxClusters})`);
   return { investigations, unanalyzed };

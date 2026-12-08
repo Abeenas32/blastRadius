@@ -59,7 +59,7 @@ Before ticking Phase 0/1 boxes below, re-verify each "Done when" once (cheap, ca
   - [ ] Score C on the full set: needs a real run (`.env` with a key, then `eval --agent`). Free-model scores are
         dev-only; the reported C number needs the pinned Anthropic model.
 
-## Phase 3 — Verification (days 12–13)
+## Phase 3 — Verification (days 12–13)  [code done; scoring waits for cases]
 - [x] P3.1 verify/citations.ts. (tests/citations.test.ts) Tests: fabricated id, wrong quote, missing quote, ANSI/whitespace/path-separator
   differences, quote spanning truncation marker, too-short quote, `rootCause.file` absent from cited evidence.
 - [x] P3.2 verify/entailment.ts (haiku; input = quotes + statement only; log every verdict).
@@ -68,6 +68,9 @@ Before ticking Phase 0/1 boxes below, re-verify each "Done when" once (cheap, ca
   Done when: test shows exactly 3 total attempts max. (tests/verify.test.ts; retries continue the same transcript and evidence store)
 - [ ] P3.4 Orchestrator step 7. Score D and E.
   Done when: fabricated id and mismatched quote rejected end-to-end.
+  - [x] Wired: investigate -> verifyWithRetry; `analyze` runs config E; `eval --configs A,C,D,E` scores each, with
+        INSUFFICIENT rate, verified-but-wrong, citation validity and unsupported-claim rate (tests/agent.test.ts, tests/score.test.ts).
+  - [ ] Score D and E on the cases: needs `eval/cases/` and a real run.
 
 ## Gate 2 (day 14) — decision only, no new code
 - [ ] G2.1 Record in README: E vs A on combined and on **real-only**; INSUFFICIENT rate; verified-but-wrong.

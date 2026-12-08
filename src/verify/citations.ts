@@ -1,5 +1,5 @@
 import type { EvidenceEntry } from "../evidence/types.js";
-import type { RootCauseReport } from "../report/schema.js";
+import type { EvidenceRef, RootCauseReport } from "../report/schema.js";
 import { normalizeForMatch, normalizePath } from "../utils/normalize.js";
 import { TRUNCATION_MARKER } from "../utils/text.js";
 
@@ -50,6 +50,20 @@ function locateQuote(entry: EvidenceEntry, quote: string): QuoteVerdict {
   return clear ? "ok" : "spans-marker";
 }
 
+/** Why one citation is invalid, or undefined when it points at real, specific, uncut stored text. */
+function refProblem(ref: EvidenceRef, entry: EvidenceEntry | undefined): string | undefined {
+  if (entry === undefined) return `evidence id "${ref.evidenceId}" does not exist in this investigation`;
+  // A tool's own error message ("file not found") is not repository content and supports nothing.
+  if (entry.isError) return `${ref.evidenceId} is a tool error message, not evidence from the repository`;
+  const quote = normalizeForMatch(ref.quote);
+  if (quote.length < MIN_QUOTE_CHARS) return `the quote from ${ref.evidenceId} is shorter than ${MIN_QUOTE_CHARS} characters`;
+  if (isBoilerplate(quote)) return `the quote from ${ref.evidenceId} is generic boilerplate ("${quote}"); quote a specific line`;
+  const verdict = locateQuote(entry, quote);
+  if (verdict === "absent") return `the quote is not found in ${ref.evidenceId}; copy the text exactly`;
+  if (verdict === "spans-marker") return `the quote from ${ref.evidenceId} crosses a truncation marker; quote text on one side of it`;
+  return undefined;
+}
+
 /** Check every citation of a schema-valid report against this investigation's evidence (ARCH 6, layer 2). */
 export function verifyCitations(report: RootCauseReport, evidence: readonly EvidenceEntry[]): CitationResult {
   const byId = new Map(evidence.map((e) => [e.id, e]));
@@ -57,38 +71,12 @@ export function verifyCitations(report: RootCauseReport, evidence: readonly Evid
   const cited = new Map<string, EvidenceEntry>();
 
   report.claims.forEach((claim, ci) => {
-    const where = `claim ${ci + 1}`;
-    claim.evidence.forEach((ref) => {
+    for (const ref of claim.evidence) {
       const entry = byId.get(ref.evidenceId);
-      if (entry === undefined) {
-        problems.push(`${where}: evidence id "${ref.evidenceId}" does not exist in this investigation`);
-        return;
-      }
-      if (entry.isError) {
-        // A tool's own error message ("file not found") is not repository content and supports nothing.
-        problems.push(`${where}: ${ref.evidenceId} is a tool error message, not evidence from the repository`);
-        return;
-      }
-      const quote = normalizeForMatch(ref.quote);
-      if (quote.length < MIN_QUOTE_CHARS) {
-        problems.push(`${where}: the quote from ${ref.evidenceId} is shorter than ${MIN_QUOTE_CHARS} characters`);
-        return;
-      }
-      if (isBoilerplate(quote)) {
-        problems.push(`${where}: the quote from ${ref.evidenceId} is generic boilerplate ("${quote}"); quote a specific line`);
-        return;
-      }
-      const verdict = locateQuote(entry, quote);
-      if (verdict === "absent") {
-        problems.push(`${where}: the quote is not found in ${ref.evidenceId}; copy the text exactly`);
-        return;
-      }
-      if (verdict === "spans-marker") {
-        problems.push(`${where}: the quote from ${ref.evidenceId} crosses a truncation marker; quote text on one side of it`);
-        return;
-      }
-      cited.set(entry.id, entry);
-    });
+      const problem = refProblem(ref, entry);
+      if (problem !== undefined) problems.push(`claim ${ci + 1}: ${problem}`);
+      else if (entry !== undefined) cited.set(entry.id, entry);
+    }
   });
 
   // rootCause.file must be visible in evidence that a claim validly cites, compared as a normalized path.
@@ -98,4 +86,14 @@ export function verifyCitations(report: RootCauseReport, evidence: readonly Evid
   if (!fileSeen) problems.push(`rootCause.file "${file}" does not appear in any validly cited evidence`);
 
   return problems.length === 0 ? { ok: true } : { ok: false, problems };
+}
+
+/**
+ * Claims with at least one invalid citation (eval metric, P1.7/K4: the unsupported-claim rate). Used on reports
+ * that were never verified too (configs A and C), to compare them with D and E on the same rule.
+ */
+export function countUnsupportedClaims(report: RootCauseReport, evidence: readonly EvidenceEntry[]): { claims: number; unsupported: number } {
+  const byId = new Map(evidence.map((e) => [e.id, e]));
+  const unsupported = report.claims.filter((c) => c.evidence.some((ref) => refProblem(ref, byId.get(ref.evidenceId)) !== undefined)).length;
+  return { claims: report.claims.length, unsupported };
 }

@@ -4,12 +4,23 @@ import { InvalidArgumentError, type Command } from "commander";
 import { NO_LLM_MESSAGE } from "../../config/llmEnv.js";
 import { loadConfig } from "../../config/load.js";
 import { loadCases } from "../../eval/cases.js";
-import { runEval } from "../../eval/runner.js";
-import { formatSummary } from "../../eval/score.js";
+import { runEval, type EvalOptions } from "../../eval/runner.js";
+import { AGENT_CONFIGS, AGENT_LEVELS, formatSummary, type AgentConfig } from "../../eval/score.js";
 import { budgetError, configError } from "../../utils/error.js";
-import { setupLlm } from "../llmSetup.js";
+import { investigateDeps, setupLlm } from "../llmSetup.js";
 
-type EvalFlags = { cases: string; runs: number; classifierOnly?: boolean; agent?: boolean; config?: string; repo: string };
+type EvalFlags = { cases: string; runs: number; classifierOnly?: boolean; agent?: boolean; configs: string; config?: string; repo: string };
+
+type LlmConfig = "A" | AgentConfig;
+
+/** "A,C,E" -> ["A","C","E"]. B (classifier) always runs, so it is accepted and ignored. */
+const parseConfigs = (v: string): LlmConfig[] => {
+  const picked = v.split(",").map((x) => x.trim().toUpperCase()).filter((x) => x !== "" && x !== "B");
+  for (const x of picked) {
+    if (x !== "A" && !(AGENT_CONFIGS as readonly string[]).includes(x)) throw new InvalidArgumentError(`unknown config "${x}" (use A, C, D, E)`);
+  }
+  return [...new Set(picked)] as LlmConfig[];
+};
 
 const parseRuns = (v: string): number => {
   const n = Number(v);
@@ -20,11 +31,12 @@ const parseRuns = (v: string): number => {
 export function registerEval(program: Command): void {
   program
     .command("eval")
-    .description("Score the classifier (B), the naive baseline (A) and, with --agent, the agent without verification (C)")
+    .description("Score the classifier (B, always) and the chosen LLM configs: A naive baseline, C agent, D + citation check, E + entailment")
     .option("--cases <dir>", "folder with case JSON files", "eval/cases")
     .option("--runs <n>", "LLM runs per case (the final table uses 3)", parseRuns, 1)
     .option("--classifier-only", "skip the LLM entirely: classification accuracy only, costs nothing")
-    .option("--agent", "also score config C (classifier + agent, no verification)")
+    .option("--configs <list>", "LLM configs to score, comma-separated (A, C, D, E)", "A")
+    .option("--agent", "shorthand: also score config C")
     .option("--repo <path>", "folder to search for .changepilotrc.json", process.cwd())
     .option("--config <path>", "path to a config file")
     .action(async (flags: EvalFlags) => {
@@ -34,23 +46,17 @@ export function registerEval(program: Command): void {
       const llm = flags.classifierOnly ? undefined : await setupLlm(config);
       if (!flags.classifierOnly && !llm) throw configError(`${NO_LLM_MESSAGE} Or use --classifier-only.`);
 
+      const configs = new Set(parseConfigs(flags.configs));
+      if (flags.agent) configs.add("C");
+      const agents: EvalOptions["agents"] = {};
+      if (llm) for (const cfg of AGENT_CONFIGS) if (configs.has(cfg)) agents[cfg] = investigateDeps(llm, config, AGENT_LEVELS[cfg]);
+
       const { results, budgetHit } = await runEval({
         cases,
         config,
         runs: flags.runs,
-        baseline: llm && { complete: llm.complete, cache: llm.cache, model: llm.settings.models.agent },
-        agent:
-          llm && flags.agent
-            ? {
-                chat: llm.chat,
-                model: llm.settings.models.agent,
-                maxIterations: config.maxIterations,
-                tokenBudget: config.agentTokenBudget,
-                maxOutputTokens: config.agentMaxOutputTokens,
-                maxClusters: config.maxClusters,
-                maxToolChars: config.maxToolChars,
-              }
-            : undefined,
+        baseline: llm && configs.has("A") ? { complete: llm.complete, cache: llm.cache, model: llm.settings.models.agent } : undefined,
+        agents,
         ledger: llm?.ledger,
       });
 
@@ -59,7 +65,13 @@ export function registerEval(program: Command): void {
       await mkdir("eval/results", { recursive: true });
       const file = join("eval/results", `${new Date().toISOString().replace(/[:.]/g, "-")}.json`);
       const meta = llm
-        ? { provider: llm.settings.provider.provider, model: llm.settings.models.agent, reportable: llm.settings.reportable }
+        ? {
+            provider: llm.settings.provider.provider,
+            model: llm.settings.models.agent,
+            entailmentModel: llm.settings.models.entailment,
+            configs: ["B", ...configs],
+            reportable: llm.settings.reportable,
+          }
         : { provider: "none", model: "none", reportable: true };
       await writeFile(file, JSON.stringify({ meta, results }, null, 2), "utf8");
 

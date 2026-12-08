@@ -11,17 +11,21 @@ import type { LlmCache } from "../utils/llmCache.js";
 import { log } from "../utils/logger.js";
 import { runBaseline } from "./baseline.js";
 import type { EvalCase } from "./cases.js";
-import type { CaseResult } from "./score.js";
+import { countUnsupportedClaims, verifyCitations } from "../verify/citations.js";
+import type { Investigation } from "../agent/investigate.js";
+import { AGENT_CONFIGS, type AgentConfig, type AgentResult, type CaseResult } from "./score.js";
 
-// Configs scored here (ARCH 11): B = classifier only (always), A = naive baseline, C = classifier + agent, no verify.
-// Every config goes through the real pipeline functions (runPipeline, investigateRun): no eval-only shortcuts.
+// Configs scored here (ARCH 11): B = classifier only (always), A = naive baseline, C/D/E = classifier + agent with
+// verification none / citations / full. Every config goes through the real pipeline functions (runPipeline,
+// investigateRun -> verifyWithRetry): no eval-only shortcuts. C, D and E share the LLM cache, so their identical
+// first attempts are paid once.
 
 export type EvalOptions = {
   cases: readonly EvalCase[];
   config: Config;
   runs: number; // LLM runs per case, each with its own runIndex (the classifier part is deterministic, done once)
   baseline: { complete: CompleteFn; cache: LlmCache; model: string } | undefined; // config A; undefined = skip
-  agent: Omit<InvestigateDeps, "runIndex"> | undefined; // config C; undefined = skip
+  agents: Partial<Record<AgentConfig, Omit<InvestigateDeps, "runIndex">>>; // configs C/D/E to run; {} = none
   ledger: SpendLedger | undefined; // where spend is read from (cost per case); undefined = no LLM, no cost
 };
 
@@ -37,7 +41,8 @@ const isBudgetError = (err: unknown): boolean => isChangePilotError(err) && err.
  */
 export async function runEval(opts: EvalOptions): Promise<EvalRun> {
   const { config } = opts;
-  if ((opts.baseline || opts.agent) && !opts.ledger) throw evalError("internal: LLM configs need a spend ledger");
+  const agentConfigs = AGENT_CONFIGS.filter((c) => opts.agents[c] !== undefined);
+  if ((opts.baseline || agentConfigs.length > 0) && !opts.ledger) throw evalError("internal: LLM configs need a spend ledger");
 
   const results: CaseResult[] = [];
 
@@ -58,8 +63,8 @@ export async function runEval(opts: EvalOptions): Promise<EvalRun> {
       // LLM configs only run where there is a labelled root cause to score them against (saves budget).
       const scorable = c.rootCauseFile !== undefined;
       const runA = scorable && opts.baseline !== undefined;
-      const runC = scorable && opts.agent !== undefined;
-      const runCount = runA || runC ? opts.runs : 1;
+      const runAgents = scorable ? agentConfigs : [];
+      const runCount = runA || runAgents.length > 0 ? opts.runs : 1;
 
       for (let run = 0; run < runCount; run++) {
         const t0 = Date.now();
@@ -72,13 +77,17 @@ export async function runEval(opts: EvalOptions): Promise<EvalRun> {
             )
           : undefined;
 
-        // Config C is the full pipeline: if the classifier says "do not investigate", the agent does not run,
-        // and the case scores as wrong when a root cause was expected. That is the honest number for C.
-        const agentRun =
-          runC && needsInvestigation(out.classified.overall)
-            ? await investigateRun(repoDir, c.prSha, out, { ...opts.agent!, runIndex: run })
-            : undefined;
-        const first = agentRun?.investigations[0]?.outcome;
+        // Each agent config is the full pipeline: if the classifier says "do not investigate", the agent does not
+        // run, and the case scores as wrong when a root cause was expected. That is the honest number.
+        const agents: Partial<Record<AgentConfig, AgentResult>> = {};
+        for (const cfg of runAgents) {
+          if (!needsInvestigation(out.classified.overall)) {
+            agents[cfg] = { status: "not_investigated", predictedFile: undefined, citationsValid: undefined, claimCounts: undefined, attempts: 0, detail: undefined };
+            continue;
+          }
+          const run_ = await investigateRun(repoDir, c.prSha, out, { ...opts.agents[cfg]!, runIndex: run });
+          agents[cfg] = toAgentResult(run_.investigations[0]);
+        }
 
         results.push({
           caseId: c.id,
@@ -90,12 +99,8 @@ export async function runEval(opts: EvalOptions): Promise<EvalRun> {
           predictedFile: base?.report?.rootCause.file,
           baselineAttempted: runA,
           validOutput: base?.report !== undefined,
-          agent: {
-            attempted: runC,
-            predictedFile: first?.ok ? first.report.rootCause.file : undefined,
-            validOutput: first?.ok === true,
-            outcome: first === undefined ? (runC ? "not investigated" : undefined) : first.ok ? "report" : first.reason,
-          },
+          baselineClaims: base?.report ? countUnsupportedClaims(base.report, base.evidence) : undefined,
+          agents,
           costUsd: (opts.ledger?.total() ?? 0) - spentBefore,
           ms: pipelineMs + (Date.now() - t0),
           error: base?.error,
@@ -110,10 +115,31 @@ export async function runEval(opts: EvalOptions): Promise<EvalRun> {
       results.push({
         caseId: c.id, source: c.source, run: 0, expected: c.expectedClassification, actual: "ERROR",
         expectedFile: c.rootCauseFile, predictedFile: undefined, baselineAttempted: false, validOutput: false,
-        agent: { attempted: false, predictedFile: undefined, validOutput: false, outcome: undefined },
+        baselineClaims: undefined, agents: {},
         costUsd: 0, ms: Date.now() - started, error: (err as Error).message,
       });
     }
   }
   return { results, budgetHit: false };
+}
+
+/** Score-relevant facts of the first failure group's investigation (the case label names one root cause). */
+function toAgentResult(inv: Investigation | undefined): AgentResult {
+  if (inv === undefined) {
+    return { status: "no_report", predictedFile: undefined, citationsValid: undefined, claimCounts: undefined, attempts: 0, detail: "no failure group" };
+  }
+  const res = inv.result;
+  if (res.status === "no_report") {
+    return { status: "no_report", predictedFile: undefined, citationsValid: undefined, claimCounts: undefined, attempts: res.attempts, detail: res.agent.reason };
+  }
+  const report = res.status === "verified" ? res.report : res.lastReport;
+  return {
+    status: res.status,
+    predictedFile: res.status === "verified" ? report.rootCause.file : undefined,
+    // Checked again here for every config, so C (never verified) is measured by the same rule as D and E.
+    citationsValid: verifyCitations(report, inv.evidence).ok,
+    claimCounts: countUnsupportedClaims(report, inv.evidence),
+    attempts: res.attempts,
+    detail: res.status === "insufficient_evidence" ? res.problems.join("; ") : undefined,
+  };
 }

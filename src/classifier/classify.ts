@@ -18,30 +18,39 @@ const failureSet = (runs: readonly Observation[]): string[] =>
 const sameFailures = (a: readonly string[], b: readonly string[]): boolean =>
   a.length === b.length && a.every((f, i) => f === b[i]);
 
+/**
+ * One test, compared across commits. Total (ARCH 5.1): every pair returns a label and nothing throws.
+ * States per commit: missing (no run, or only skipped runs), stable pass, stable fail, inconsistent ("flaky").
+ * Only the documented rows of the spec table get a real label; every other pair is UNCLASSIFIABLE, because
+ * guessing (say, "baseline flaky, PR passes" -> NO_ISSUE) would present an undocumented rule as a finding.
+ * One documented addition: a test absent at the baseline that passes at the PR is NO_ISSUE (README, "Decisions").
+ */
 export function classifyTest(
   baseline: readonly Observation[] | undefined,
   pr: readonly Observation[] | undefined,
 ): Classification {
-  if (baseline === undefined && pr === undefined) return "NO_ISSUE"; // cannot happen; keeps the function total
-  if (baseline === undefined) return behaviourOf(pr!) === "pass" ? "NO_ISSUE" : "NEW_TEST_FAILS";
-  if (pr === undefined) return "TEST_REMOVED";
+  // An empty run list means the test was only ever skipped: treat it as absent, not as passing.
+  const base = baseline !== undefined && baseline.length > 0 ? baseline : undefined;
+  const head = pr !== undefined && pr.length > 0 ? pr : undefined;
 
-  const b = behaviourOf(baseline);
-  const p = behaviourOf(pr);
+  if (base === undefined) {
+    if (head === undefined) return "UNCLASSIFIABLE";
+    const p = behaviourOf(head);
+    return p === "pass" ? "NO_ISSUE" : p === "fail" ? "NEW_TEST_FAILS" : "UNCLASSIFIABLE";
+  }
+  if (head === undefined) return "TEST_REMOVED";
+
+  const b = behaviourOf(base);
+  const p = behaviourOf(head);
 
   if (b === "pass") return p === "pass" ? "NO_ISSUE" : p === "fail" ? "REGRESSION" : "DETERMINISM_REGRESSION";
-
   if (b === "fail") {
     if (p === "pass") return "FIXED_BY_PR";
-    if (p === "flaky") return "PRE_EXISTING_FLAKY";
-    return sameFailures(failureSet(baseline), failureSet(pr)) ? "PRE_EXISTING" : "CHANGED_FAILURE";
+    if (p === "fail") return sameFailures(failureSet(base), failureSet(head)) ? "PRE_EXISTING" : "CHANGED_FAILURE";
+    return "UNCLASSIFIABLE"; // stable fail -> inconsistent: not in the spec table
   }
-
-  // baseline flaky
-  if (p === "pass") return "NO_ISSUE";
-  if (p === "flaky") return "PRE_EXISTING_FLAKY";
-  const seenBefore = new Set(failureSet(baseline));
-  return failureSet(pr).every((f) => seenBefore.has(f)) ? "PRE_EXISTING_FLAKY" : "CHANGED_FAILURE";
+  // baseline inconsistent: only "inconsistent at both" is documented
+  return p === "flaky" ? "PRE_EXISTING_FLAKY" : "UNCLASSIFIABLE";
 }
 
 //                 whole-suite classification 
@@ -78,6 +87,7 @@ const SEVERITY: readonly Classification[] = [
   "DETERMINISM_REGRESSION",
   "CHANGED_FAILURE",
   "NEW_TEST_FAILS",
+  "UNCLASSIFIABLE", // shown above the "nothing to do" labels: a pair we could not judge must not read as clean
   "BASELINE_UNAVAILABLE",
   "ENV_PRE_EXISTING",
   "PRE_EXISTING",

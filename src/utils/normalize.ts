@@ -19,6 +19,12 @@ export const stripAnsi = (text: string): string => text.replace(ANSI, "");
 export const normalizePathSeparators = (text: string): string => text.replace(/\\/g, "/");
 export const collapseWhitespace = (text: string): string => text.replace(/\s+/g, " ").trim();
 
+/**
+ * A repo-relative file path in one canonical form: "./src\a.ts" and "src/a.ts" are the same file.
+ * Used by the citation verifier (rootCause.file) AND the eval scorer, so accuracy is never lost to "\\" vs "/" (ARCH 6).
+ */
+export const normalizePath = (p: string): string => normalizePathSeparators(p).trim().replace(/^(?:\.\/)+/, "");
+
 /** Verifier: strip ANSI, unify path separators, collapse whitespace. */
 export function normalizeForMatch(text: string): string {
   return collapseWhitespace(normalizePathSeparators(stripAnsi(text)));

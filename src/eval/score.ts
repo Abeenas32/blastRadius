@@ -1,4 +1,5 @@
 import type { Classification } from "../classifier/types.js";
+import { normalizePath } from "../utils/normalize.js";
 
 // Pure scoring functions: no I/O, trivially unit-testable.
 
@@ -29,7 +30,7 @@ export type Ratio = { correct: number; total: number; pct: number };
 const ratio = (correct: number, total: number): Ratio => ({ correct, total, pct: total === 0 ? 0 : (100 * correct) / total });
 
 // "./src\\a.ts" and "src/a.ts" are the same file.
-export const normalizePath = (p: string): string => p.replace(/\\/g, "/").replace(/^\.\//, "").trim();
+export { normalizePath }; // one path normalizer for the whole project (invariant 6), re-exported for callers
 
 /** Classification accuracy (config B). Cases that errored are excluded and counted separately as dropped. */
 export function classificationAccuracy(results: readonly CaseResult[]): Ratio {

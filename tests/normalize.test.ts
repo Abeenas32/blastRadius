@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { normalizeFailure, normalizeForMatch, stripAnsi } from "../src/utils/normalize.js";
+import { normalizeFailure, normalizeForMatch, normalizePath, stripAnsi } from "../src/utils/normalize.js";
+import { normalizePath as scoreNormalizePath } from "../src/eval/score.js";
 
 describe("normalizeForMatch", () => {
   it("strips ANSI codes", () => {
@@ -26,4 +27,14 @@ describe("normalizeFailure", () => {
   it("does NOT merge genuinely different assertion failures", () => {
     expect(normalizeFailure("expected 5, received 6")).not.toBe(normalizeFailure("expected 5, received 7"));
   });
+});
+describe("normalizePath (one implementation, shared by verifier and scorer)", () => {
+  it.each([
+    ["src\\a.ts", "src/a.ts"],
+    ["./src/a.ts", "src/a.ts"],
+    [" .\\src\\a.ts ", "src/a.ts"],
+    ["src/a.ts", "src/a.ts"],
+  ])("%s -> %s", (input, out) => expect(normalizePath(input)).toBe(out));
+
+  it("the scorer uses the same function", () => expect(scoreNormalizePath).toBe(normalizePath));
 });

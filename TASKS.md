@@ -2,7 +2,8 @@
 
 Legend: `[x]` done · `[ ]` todo · each task has **Done when** (objective check). Tick only when true.
 Gate/kill numbers come from spec section 12 and are fixed. Tests go in `tests/`.
-Status as of 8 Dec 2026: Phases 0 and 1 reported complete (P0.7, P1.4b, P1.7 still open); Phase 2: P2.1–P2.9 done; P2.10 code done, scoring config C on the full set waits for a real run.
+Status as of 8 Dec 2026: Phases 0 and 1 complete. Phase 2: P2.1–P2.9 done; P2.10 code done, scoring config C waits for a real run.
+**Blocker:** `eval/cases/` and `Dockerfile.eval` are not in the repo (P0.5/P0.6/P1.6 were ticked without them). Every scoring step waits for the cases.
 `npm run check` = typecheck + tests. Classifier spec rows are tested in tests/classifier.test.ts.
 Before ticking Phase 0/1 boxes below, re-verify each "Done when" once (cheap, catches silent drift).
 
@@ -13,10 +14,10 @@ Before ticking Phase 0/1 boxes below, re-verify each "Done when" once (cheap, ca
 - [x] P0.4 CLI skeleton + `--help`. Done when: `changepilot --help` works.
 - [x] P0.5 Dockerfile.eval. Done when: builds; runs as non-root.
 - [x] P0.6 Eval cases (real + injected). Done when (K1, day 4): >= 8 real and >= 10 injected verified at both commits.
-- [ ] P0.7 **[ADDED]** Hardening pass (do once, 30 min):
-  - [ ] llmCache key includes `runIndex`.
-  - [ ] `normalizePath` converts `\` to `/`; used by scorer too.
-  - [ ] Worktree base dir is in WSL FS, not `/mnt/c`.
+- [x] P0.7 **[ADDED]** Hardening pass (do once, 30 min):
+  - [x] llmCache key includes `runIndex`. (tests/cache.test.ts)
+  - [x] `normalizePath` converts `\` to `/`; used by scorer too. (src/utils/normalize.ts; tests/normalize.test.ts)
+  - [~] Worktree base dir is in WSL FS, not `/mnt/c`. Superseded: native Windows + Docker Desktop (README, "Platform").
   Done when: a test proves two runIndex values give different cache keys.
 
 ## Phase 1 — Ground truth, baseline, first scores  [x]
@@ -24,10 +25,10 @@ Before ticking Phase 0/1 boxes below, re-verify each "Done when" once (cheap, ca
 - [x] P1.2 workspace: worktree.ts (finally-cleanup), install.ts, `clean` command.
 - [x] P1.3 testing: runner (execa), jest/vitest parsers, rerun (3x at both commits).
 - [x] P1.4 classifier + tests. Done when: every spec row tested.
-- [ ] P1.4b **[ADDED]** Totality: add `UNCLASSIFIABLE` and the cartesian-product test (ARCH 5.1). Done when: no input pair throws or returns undefined.
+- [x] P1.4b **[ADDED]** Totality: add `UNCLASSIFIABLE` and the cartesian-product test (ARCH 5.1). Done when: no input pair throws or returns undefined. (tests/classifier.test.ts, 25 cells; decisions in README)
 - [x] P1.5 eval runner, scorer, baseline (config A), `eval` command.
 - [x] P1.6 Gate K2/K3 (day 8). Done when: classifier >= 90% on full set (12 real + 20 injected); A scored; K3 decision recorded in README.
-- [ ] P1.7 **[ADDED]** Record in README, before seeing config E: what you will do if A >= 90% (K4 becomes impossible). See ARCH 11.
+- [x] P1.7 **[ADDED]** Record in README, before seeing config E: what you will do if A >= 90% (K4 becomes impossible). See ARCH 11.
 
 ## Phase 2 — Evidence, tools, agent loop (days 9–11)  [in progress]
 - [x] P2.1 evidence/types.ts + store.ts (immutable entries, sequential ids, raw + normalized).

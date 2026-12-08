@@ -12,6 +12,8 @@ export const CLASSIFICATIONS = [
     "CHANGED_FAILURE",
     "NEW_TEST_FAILS",
     "ENV_BROKEN_BY_PR",
+    // ARCH 5.1 [ADDED]: a per-test state pair that no documented row covers. Reported, never investigated.
+    "UNCLASSIFIABLE",
   ] as const;
   
   export type Classification = (typeof CLASSIFICATIONS)[number];

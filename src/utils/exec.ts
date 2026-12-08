@@ -1,4 +1,10 @@
+import { spawnSync } from "node:child_process";
 import { execa } from "execa";
+
+// Windows note (README, "Platform"): the code was written for Linux/WSL. Two things differ on native Windows and
+// are handled below: (1) cmd.exe does not understand POSIX 'single quotes', (2) there are no process groups, so
+// "kill the group" becomes "taskkill the process tree". Untrusted PRs still run only in the Linux container.
+const IS_WINDOWS = process.platform === "win32";
 
 export type ShellResult = { exitCode: number | undefined; output: string; timedOut: boolean };
 
@@ -18,14 +24,30 @@ export function buildChildEnv(memoryLimitMb: number): Record<string, string> {
   return env;
 }
 
-/** Quote one argument for a POSIX shell (this tool targets Linux/WSL, see the build doc, section 9). */
-export const shellQuote = (arg: string): string => `'${arg.replace(/'/g, `'\\''`)}'`;
+/**
+ * Quote one argument for the shell execa uses: POSIX sh on Linux/macOS, cmd.exe on Windows.
+ *  - POSIX: wrap in single quotes; a ' inside becomes '\'' (close quote, escaped quote, reopen).
+ *  - cmd.exe: wrap in double quotes; a " inside is doubled. (cmd has no single-quote quoting at all.)
+ */
+export const shellQuote = (arg: string): string =>
+  IS_WINDOWS ? `"${arg.replace(/"/g, '""')}"` : `'${arg.replace(/'/g, `'\\''`)}'`;
 
 // Process-group ids of commands that are running right now (see killAllChildren).
 const live = new Set<number>();
 
-/** Kill a whole process group: the shell AND everything it started (test workers, servers...). */
+/**
+ * Kill the shell AND everything it started (test workers, servers...).
+ *  - Linux/macOS: the command runs in its own process group, and a negative pid means "the whole group".
+ *  - Windows: no process groups; `taskkill /T` walks the process tree from the shell down. Synchronous on purpose:
+ *    this also runs inside the Ctrl+C handler, which must finish killing before it removes the worktrees
+ *    (Windows refuses to delete files a running process still has open).
+ */
 function killGroup(pid: number): void {
+  if (IS_WINDOWS) {
+    // Exit status is ignored: "process not found" just means it already exited, which is the goal.
+    spawnSync("taskkill", ["/pid", String(pid), "/T", "/F"], { stdio: "ignore", windowsHide: true });
+    return;
+  }
   try {
     process.kill(-pid, "SIGKILL"); // a negative pid means "the group led by pid"
   } catch {
@@ -59,7 +81,10 @@ export async function runShell(
     stdin: "ignore", // a child waiting for input would hang forever
     all: true,
     maxBuffer: 64 * 1024 * 1024,
-    detached: true, // own process group, so it can be killed as a unit
+    // Own process group, so it can be killed as a unit (POSIX). On Windows `detached` would instead open a NEW
+    // console window for every test run, and taskkill /T does not need it, so it is off there.
+    detached: !IS_WINDOWS,
+    windowsHide: true,
   });
   const pid = sub.pid;
   if (pid !== undefined) {

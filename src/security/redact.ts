@@ -5,8 +5,13 @@
 //  - Deterministic and idempotent: redact(redact(x)) === redact(x). Evidence is redacted more than once on
 //    purpose (registry, then store), and the verifier must match quotes against the same text the model saw.
 //  - Placeholders look like "[REDACTED:<kind>]" and never match any pattern below.
-//  - This set targets well-known token formats plus `secretName = value` assignments. Phase 5 (P5.1) extends it
-//    to a fuller gitleaks-style set for report outputs.
+//  - This set targets well-known token formats plus `secretName = value` assignments. P5.1 extended it with more
+//    gitleaks-style formats (the NVIDIA, npm, GitLab, Hugging Face, ... keys below), and it now also runs on every
+//    OUTPUT path: logs (utils/logger.ts), the LLM cache (utils/llmCache.ts) and reports (report/render.ts).
+//
+// How to add a format: put a specific prefix in the regex (e.g. "nvapi-"), never a bare "long random string" rule:
+// commit hashes, test ids and base64 fixtures are long random strings too, and redacting them would corrupt the
+// evidence the verifier matches quotes against.
 
 export const REDACTED = (kind: string): string => `[REDACTED:${kind}]`;
 
@@ -24,6 +29,16 @@ const RULES: readonly Rule[] = [
   { kind: "slack-token", re: /\bxox[abprs]-[A-Za-z0-9-]{10,}/g },
   { kind: "google-api-key", re: /\bAIza[0-9A-Za-z_-]{35}/g },
   { kind: "stripe-key", re: /\b[sr]k_(?:live|test)_[A-Za-z0-9]{16,}/g },
+  // P5.1 additions (gitleaks-style). Each needs its distinctive prefix, see the header.
+  { kind: "nvidia-key", re: /\bnvapi-[A-Za-z0-9_-]{20,}/g }, // our own dev provider's key format
+  { kind: "npm-token", re: /\bnpm_[A-Za-z0-9]{36}\b/g },
+  { kind: "gitlab-token", re: /\bglpat-[A-Za-z0-9_-]{20,}/g },
+  { kind: "huggingface-token", re: /\bhf_[A-Za-z0-9]{30,}\b/g },
+  { kind: "sendgrid-key", re: /\bSG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}/g },
+  { kind: "digitalocean-token", re: /\bdo[opr]_v1_[a-f0-9]{64}\b/g },
+  { kind: "shopify-token", re: /\bshp(?:at|ca|pa|ss)_[a-fA-F0-9]{32}\b/g },
+  { kind: "twilio-key", re: /\bSK[0-9a-f]{32}\b/g },
+  { kind: "azure-storage-key", re: /(\bAccountKey=)(?!\[REDACTED)[A-Za-z0-9+/]{40,}={0,2}/g, keepPrefix: true },
   { kind: "jwt", re: /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/g },
   // keep "Bearer " so the text stays readable
   { kind: "bearer-token", re: /(\bBearer\s+)(?!\[REDACTED)[A-Za-z0-9._~+/-]{20,}=*/gi, keepPrefix: true },

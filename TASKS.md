@@ -89,19 +89,19 @@ Before ticking Phase 0/1 boxes below, re-verify each "Done when" once (cheap, ca
 - [ ] P4B.3 tools/getNeighbors.ts + fixture-repo tests.
 - [ ] P4B.4 Score F vs E. K7 decides keep or flag. Report null result honestly.
 
-## Phase 5 — Output and safety (day 20)
-- [ ] P5.1 Extend redaction to report outputs (gitleaks-style regex set). Done when: planted fake secret absent from JSON, Markdown, CLI, cache and logs.
-- [ ] P5.2 report/render.ts + write.ts (chalk, ora, cli-table3, boxen). Done when: all 3 formats generated.
-- [ ] P5.3 Orchestrator steps 8–9. Done when: Ctrl+C mid-run leaves no worktree.
-- [ ] P5.4 Exit codes 0/1/2/3 implemented and tested.
-- [ ] P5.5 Container hardening: non-root, cap-drop, no-new-privileges, pids/mem limits, test phase `--network none`.
+## Phase 5 — Output and safety (day 20)  [P5.1–P5.4 done; P5.5 waits for Dockerfile.eval]
+- [x] P5.1 Extend redaction to report outputs (gitleaks-style regex set). Done when: planted fake secret absent from JSON, Markdown, CLI, cache and logs. (tests/output.test.ts)
+- [x] P5.2 report/render.ts + write.ts (chalk, ora, cli-table3, boxen). Done when: all 3 formats generated. (tests/output.test.ts; reports in <workDir>/reports/pr-N/)
+- [x] P5.3 Orchestrator steps 8–9. Done when: Ctrl+C mid-run leaves no worktree. (tests/worktree.test.ts, via handleSignal: real SIGINT can't be sent on Windows)
+- [x] P5.4 Exit codes 0/1/2/3 implemented and tested. (tests/cli.test.ts; was 1=config/2=bug, now matches ARCH 14)
+- [ ] P5.5 Container hardening (needs Dockerfile.eval, which does not exist yet; CLAUDE.md: ask before writing it): non-root, cap-drop, no-new-privileges, pids/mem limits, test phase `--network none`.
   Done when: a fixture test that tries outbound network fails inside the container.
 
 ## Day 21 — Feature freeze (K8)
 - [ ] Anything unfinished moves to "future work" in README. No new features.
 
 ## Phase 6 — Measure and ship (days 22–25)
-- [ ] P6.1 eval/report.ts generates the section 6.5 table (case counts, real vs injected, dropped count).
+- [x] P6.1 eval/report.ts generates the section 6.5 table (case counts, real vs injected, dropped count). (`eval` writes eval/results/<ts>.md; tests/score.test.ts)
 - [ ] P6.2 Final runs: 3 runs/case/config with distinct runIndex; mean and range. If budget lacks, 1 run and say so (K9).
 - [ ] P6.3 Failure analysis of final results.
 - [ ] P6.4 README: claim, table, limits, decisions made at each gate with the day, "12 PRs is not a benchmark".

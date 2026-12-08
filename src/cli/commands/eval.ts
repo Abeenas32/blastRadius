@@ -4,6 +4,7 @@ import { InvalidArgumentError, type Command } from "commander";
 import { NO_LLM_MESSAGE } from "../../config/llmEnv.js";
 import { loadConfig } from "../../config/load.js";
 import { loadCases } from "../../eval/cases.js";
+import { buildResultsTable } from "../../eval/report.js";
 import { runEval, type EvalOptions } from "../../eval/runner.js";
 import { AGENT_CONFIGS, AGENT_LEVELS, formatSummary, type AgentConfig } from "../../eval/score.js";
 import { budgetError, configError } from "../../utils/error.js";
@@ -74,10 +75,14 @@ export function registerEval(program: Command): void {
           }
         : { provider: "none", model: "none", reportable: true };
       await writeFile(file, JSON.stringify({ meta, results }, null, 2), "utf8");
+      // P6.1: the README table, generated from these exact results (never edit numbers by hand).
+      const table = file.replace(/\.json$/, ".md");
+      await writeFile(table, buildResultsTable(results, meta), "utf8");
 
       console.log(formatSummary(results));
       if (llm && !llm.settings.reportable) console.log(`model: ${llm.settings.models.agent} (development only, not reportable)`);
       console.log(`details: ${file}`);
+      console.log(`table:   ${table}`);
       if (budgetHit) throw budgetError("Eval stopped at the spend limit; partial results were saved.");
     });
 }

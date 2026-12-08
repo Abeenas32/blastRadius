@@ -50,12 +50,32 @@ CLAUDE.md and ARCH 9 say to work in WSL with worktrees on the WSL filesystem. De
 
 Untrusted PRs still run only inside `Dockerfile.eval`, now through Docker Desktop. The rule "never run strangers' PRs on the host" is unchanged.
 
+Code changes for native Windows, in `src/utils/exec.ts`:
+- Shell arguments are quoted for `cmd.exe` (double quotes), not POSIX single quotes.
+- Timeouts and Ctrl+C kill the test runner's whole process tree with `taskkill /T /F`. Windows has no process groups, so `process.kill(-pid)` cannot do it.
+
+The Ctrl+C cleanup is tested by calling its handler directly, because Windows cannot deliver a real SIGINT to a test process.
+
 ## Gate log
 | Gate | Day | Decision | Numbers |
 |---|---|---|---|
 | K1 / P0.6 | 4 | _to fill from the eval cases_ | |
 | K2/K3 / P1.6 | 8 | _to fill: P1.6 is ticked, but no K3 decision was ever written down_ | |
 | G2 (K4–K6) | 14 | _after configs D and E are scored_ | |
+
+## Outputs and exit codes
+`analyze` prints the report and writes `report.md` and `report.json` under `.changepilot/reports/pr-<N>/`. All three are redacted for secrets. Logs and the LLM cache are redacted too.
+
+Only a verified root cause is shown. Otherwise the report says `INSUFFICIENT_EVIDENCE` and lists why each attempt failed.
+
+| Exit code | Meaning |
+|---|---|
+| 0 | The analysis completed (any classification) |
+| 1 | Internal error |
+| 2 | Bad config or bad usage |
+| 3 | The spend limit was reached |
+
+`eval --configs A,C,D,E` scores the chosen configs and writes the results table to `eval/results/<timestamp>.md`.
 
 ## Known limits (ARCH 15)
 - The PR head is tested, not the merge result.

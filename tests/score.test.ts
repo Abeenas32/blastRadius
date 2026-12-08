@@ -1,5 +1,6 @@
 // P3.4 scoring: per-config accuracy, INSUFFICIENT rate, verified-but-wrong, citation validity, unsupported claims.
 import { describe, expect, it } from "vitest";
+import { buildResultsTable } from "../src/eval/report.js";
 import {
   agentRootCauseAccuracy, citationValidity, formatSummary, insufficientRate, unsupportedClaimRate, verifiedButWrong,
   type AgentResult, type CaseResult,
@@ -43,5 +44,22 @@ describe("agent-config scoring", () => {
     const text = formatSummary(results);
     expect(text).toMatch(/\[real\][\s\S]*\[injected\][\s\S]*\[combined\]/);
     expect(text).toMatch(/root cause E \(verify: full\)/);
+  });
+});
+
+// P6.1: the generated README table.
+
+describe("buildResultsTable (P6.1)", () => {
+  it("has real, injected and combined columns, denominators, counts and the benchmark caveat", () => {
+    const md = buildResultsTable(results, { model: "m", provider: "anthropic", reportable: true });
+    expect(md).toMatch(/\| Metric \| real \| injected \| combined \|/);
+    expect(md).toMatch(/\| Cases run \| 2 \| 2 \| 4 \|/);
+    expect(md).toMatch(/E \(verify: full\): verified but wrong \| 50\.0% \(1\/2\)/);
+    expect(md).toContain("12 real cases is not a benchmark");
+    expect(md).not.toContain("NOT REPORTABLE");
+  });
+
+  it("marks a development-model run as not reportable", () => {
+    expect(buildResultsTable(results, { model: "nvidia/x", provider: "openai-compatible", reportable: false })).toMatch(/^> \*\*NOT REPORTABLE\*\*/);
   });
 });

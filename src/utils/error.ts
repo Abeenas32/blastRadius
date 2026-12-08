@@ -2,11 +2,9 @@ export type ChangePilotError = Error & { readonly code: string };
 const makeErrorFactory =
   (code: string) =>
   (message: string, option?: ErrorOptions): ChangePilotError =>
-    Object.assign(
-      new Error(message, option),
-      { name: "ChangePilotError", code },
-      code,
-    );
+    // Before P5.4, `code` was also passed as a third argument here. Object.assign copied the string's
+    // characters onto the error as keys "0", "1", ... That was harmless but confusing, so it was removed.
+    Object.assign(new Error(message, option), { name: "ChangePilotError", code });
 
 export const configError = makeErrorFactory("CONFIG_ERROR");
 export const notImplementedError  = makeErrorFactory("VALIDATION_ERROR");

@@ -2,6 +2,7 @@ import { mkdir, readFile, writeFile, rename } from "node:fs/promises";
 import { hashRequest } from "./hash.js";
 import { dirname, join } from "node:path";
 import { log } from "./logger.js";
+import { redactDeep } from "../security/redact.js";
 
 export function createLlmCache(dir: string) {
   const pathFor = (key: string) => join(dir, key.slice(0, 2), `${key}.json`);
@@ -38,7 +39,10 @@ export function createLlmCache(dir: string) {
       };
     }
 
-    const value = await compute();
+    // ARCH 8: the cache stores redacted responses only (the cache dir is a file on disk that outlives the run).
+    // The SAME redacted value is returned on a miss as on a later hit, so a run never behaves differently
+    // depending on whether the answer came from the provider or from disk.
+    const value = redactDeep(await compute());
     await set(key, value);
     return { value, hit: false };
   }

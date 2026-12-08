@@ -41,6 +41,29 @@ export async function removeWorktree(path: string): Promise<void> {
 }
 
 let handlersInstalled = false;
+let cleaning = false; // a second Ctrl+C while cleaning must not start a second cleanup
+
+/**
+ * What happens on Ctrl+C / SIGTERM (P5.3), as a plain function so a test can call it without sending a real
+ * signal. On Windows a real SIGINT cannot be sent to a child process, so the handler logic is tested directly.
+ * Order matters: kill the test runners FIRST (they hold files open inside the worktrees, and Windows refuses to
+ * delete open files), THEN remove the worktrees, THEN exit with the conventional code (128 + signal number).
+ */
+export async function handleSignal(signal: "SIGINT" | "SIGTERM", exit: (code: number) => void = process.exit): Promise<void> {
+  if (cleaning) return;
+  cleaning = true;
+  log.warn(`${signal}: stopping running commands and removing worktrees before exit`);
+  killAllChildren();
+  try {
+    await Promise.all([...active.keys()].map(removeWorktree));
+  } finally {
+    cleaning = false;
+    exit(signal === "SIGINT" ? 130 : 143);
+  }
+}
+
+/** How many worktrees this process still has open (for tests and diagnostics). */
+export const openWorktrees = (): string[] => [...active.keys()];
 
 /**
  * On Ctrl+C / SIGTERM, remove open worktrees before exiting (`finally` blocks do not run on a signal).
@@ -50,15 +73,8 @@ let handlersInstalled = false;
 function installSignalHandlers(): void {
   if (handlersInstalled) return;
   handlersInstalled = true;
-  let cleaning = false; // a second Ctrl+C while cleaning must not start a second cleanup
-  for (const [signal, code] of [["SIGINT", 130], ["SIGTERM", 143]] as const) {
-    process.on(signal, () => {
-      if (cleaning) return;
-      cleaning = true;
-      log.warn(`${signal}: stopping running commands and removing worktrees before exit`);
-      killAllChildren(); // first stop anything still running inside the worktrees
-      void Promise.all([...active.keys()].map(removeWorktree)).finally(() => process.exit(code));
-    });
+  for (const signal of ["SIGINT", "SIGTERM"] as const) {
+    process.on(signal, () => void handleSignal(signal));
   }
 }
 

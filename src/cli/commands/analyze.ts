@@ -1,7 +1,9 @@
 import { InvalidArgumentError, type Command } from "commander";
 import { loadConfig } from "../../config/load.js";
 import { analyze } from "../../orchestrator/orchestrator.js";
-import type { AnalyzeResult } from "../../orchestrator/types.js";
+import ora from "ora";
+import { renderCli, renderJson } from "../../report/render.js";
+import { writeReports } from "../../report/write.js";
 import { investigateDeps, setupLlm } from "../llmSetup.js";
 
 function parsePositiveInt(value: string): number {
@@ -17,39 +19,6 @@ type AnalyzeFlags = {
   json?: boolean;
 };
 
-/** Plain-text report for the terminal. The full renderer (chalk, tables, Markdown) is Phase 5 (P5.2). */
-function formatResult(r: AnalyzeResult): string {
-  const lines = [
-    `PR #${r.prNumber}   baseline ${r.mergeBase.slice(0, 8)}   head ${r.headSha.slice(0, 8)}`,
-    `Classification: ${r.classification}`,
-    r.reason,
-  ];
-  for (const t of r.tests) lines.push(`  ${t.classification.padEnd(22)} ${t.id}`);
-  if (r.testsOmitted > 0) lines.push(`  ... and ${r.testsOmitted} more`);
-
-  if (r.investigationSkipped) lines.push("", `Root cause: not investigated (${r.investigationSkipped})`);
-  for (const [i, inv] of r.investigations.entries()) {
-    lines.push("", `Failure group ${i + 1} (${inv.testIds.length} test(s)): ${inv.signature}`);
-    const res = inv.result;
-    if (res.status === "no_report") {
-      lines.push(`  no report: ${res.agent.reason} (${res.agent.detail})`);
-      continue;
-    }
-    if (res.status === "insufficient_evidence") {
-      lines.push(`  INSUFFICIENT_EVIDENCE after ${res.attempts} attempt(s). The last report failed verification:`);
-      for (const p of res.problems) lines.push(`  - ${p}`);
-      continue;
-    }
-    const { report } = res;
-    lines.push(`  Root cause (verified, ${res.attempts} attempt(s)): ${report.rootCause.file}${report.rootCause.symbol ? ` :: ${report.rootCause.symbol}` : ""}`);
-    lines.push(`  ${report.summary}`);
-    for (const c of report.claims) lines.push(`  - ${c.statement}  [${c.evidence.map((e) => e.evidenceId).join(", ")}]`);
-    for (const u of report.unverified ?? []) lines.push(`  ? unverified: ${u}`);
-  }
-  for (const u of r.unanalyzed) lines.push(`  not analyzed (cluster limit): ${u.targets.length} test(s): ${u.signature}`);
-  return lines.join("\n");
-}
-
 export function registerAnalyze(program: Command): void {
   program
     .command("analyze")
@@ -64,8 +33,22 @@ export function registerAnalyze(program: Command): void {
       const llm = await setupLlm(config);
       // The product runs full verification (config E): every claim is checked before it is shown.
       const agent = llm && { ...investigateDeps(llm, config, "full"), runIndex: 0 };
-      const result = await analyze({ repoPath: flags.repo, prNumber: flags.pr, config, agent });
-      // Only the final report goes to stdout (logs go to stderr).
-      console.log(flags.json ? JSON.stringify(result, null, 2) : formatResult(result));
+      // The spinner writes to stderr, like the logger: stdout carries ONLY the report, so `--json | jq` works.
+      // It is off when stderr is not a terminal (CI, pipes), where its control codes would only add noise.
+      const spinner = ora({ text: `Analyzing PR #${flags.pr}`, stream: process.stderr, isEnabled: process.stderr.isTTY === true }).start();
+      let result;
+      try {
+        result = await analyze({ repoPath: flags.repo, prNumber: flags.pr, config, agent });
+      } catch (err) {
+        spinner.fail(`Analysis of PR #${flags.pr} failed`);
+        throw err; // the top-level handler in cli/index.ts maps it to an exit code (ARCH 14)
+      }
+      spinner.succeed(`Classified PR #${flags.pr}: ${result.classification}`);
+
+      // Step 8: report.json + report.md on disk, then the chosen format on stdout. All three are redacted
+      // by the renderers themselves (invariant 10), so there is no unredacted path here.
+      const written = await writeReports(result, config.workDir);
+      console.log(flags.json ? renderJson(result) : renderCli(result));
+      if (!flags.json) console.error(`reports: ${written.markdown}, ${written.json}`);
     });
 }

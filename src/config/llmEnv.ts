@@ -9,7 +9,7 @@ import type { Config } from "./schema.js";
 // Default = the FREE OpenAI-compatible endpoint (NVIDIA), so nothing costs money unless you opt in:
 //   CHANGEPILOT_LLM_API_KEY             your free key (nvapi-...). Required for any LLM call.
 //   CHANGEPILOT_LLM_BASE_URL            default https://integrate.api.nvidia.com/v1 (any /chat/completions endpoint works)
-//   CHANGEPILOT_LLM_MODEL               default meta/llama-3.3-70b-instruct (must support tool calls)
+//   CHANGEPILOT_LLM_MODEL               default nvidia/nemotron-3.5-bolt-e4b (must support tool calls)
 //   CHANGEPILOT_LLM_ENTAILMENT_MODEL    default: same as CHANGEPILOT_LLM_MODEL
 // Paid, for reportable numbers only:
 //   CHANGEPILOT_LLM_PROVIDER=anthropic  plus ANTHROPIC_API_KEY. Uses the pinned models from config.models.

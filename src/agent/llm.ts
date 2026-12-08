@@ -16,7 +16,7 @@ import type { LlmCache } from "../utils/llmCache.js";
 export const PINNED_MODELS = { agent: "claude-sonnet-5-5", entailment: "claude-haiku-5-5" } as const;
 
 /** NVIDIA's free OpenAI-compatible endpoint and a model on it that supports tool calls. Placeholders: override via env. */
-export const FREE_DEFAULTS = { baseUrl: "https://integrate.api.nvidia.com/v1", model: "meta/llama-3.3-70b-instruct" } as const;
+export const FREE_DEFAULTS = { baseUrl: "https://integrate.api.nvidia.com/v1", model: "nvidia/nemotron-3.5-bolt-e4b" } as const;
 
 // ---------- message format used everywhere else ----------
 
@@ -204,6 +204,8 @@ function createOpenAiCompatibleChat(apiKey: string, baseUrl: string, opts: Clien
       model: req.model,
       max_tokens: req.maxTokens,
       temperature: 0,
+      // Some endpoints (NVIDIA Nemotron 3.5 Bolt) stream by default; we parse one JSON body, so ask for that.
+      stream: false,
       messages: toOpenAiMessages(req.system, req.messages),
       ...(req.tools.length > 0
         ? { tools: req.tools.map((t) => ({ type: "function", function: { name: t.name, description: t.description, parameters: t.input_schema } })) }

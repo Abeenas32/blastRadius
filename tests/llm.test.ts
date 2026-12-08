@@ -26,7 +26,7 @@ function fakeFetch(responses: { status: number; body: unknown }[]) {
 }
 
 const request: ChatRequest = {
-  model: "meta/llama-3.3-70b-instruct",
+  model: "nvidia/nemotron-3.5-bolt-e4b",
   system: "sys",
   messages: [
     { role: "user", content: "start" },

@@ -21,7 +21,9 @@ export type AgentDeps = {
 export type AgentStats = { iterations: number; inputTokens: number; outputTokens: number; toolCalls: number };
 
 export type AgentOutcome =
-  | ({ ok: true; report: RootCauseReport } & AgentStats)
+  // transcript: the whole conversation up to and including the accepted answer, so the verification gate can
+  // continue it with feedback (same evidence store, so evidence ids stay valid across retries).
+  | ({ ok: true; report: RootCauseReport; transcript: ChatMessage[] } & AgentStats)
   | ({
       ok: false;
       // iteration_cap: never submitted; invalid_output: the last answer was not a valid report;
@@ -32,9 +34,30 @@ export type AgentOutcome =
 
 const LLM_ERROR_CODE = "LLM ERROR";
 
-export async function runAgent(deps: AgentDeps, input: { registry: ToolRegistry; firstMessage: string }): Promise<AgentOutcome> {
+/**
+ * Continue a finished conversation: answer EVERY tool call of its last assistant turn (APIs reject a tool call
+ * without a result), giving `feedback` to the submit call, or as plain text when the answer came without one.
+ */
+export function resumeMessages(transcript: readonly ChatMessage[], feedback: string): ChatMessage[] {
+  const last = transcript[transcript.length - 1];
+  const calls = last && typeof last.content !== "string" ? last.content.filter((b): b is ToolUseBlock => b.type === "tool_use") : [];
+  if (calls.length === 0) return [...transcript, { role: "user", content: feedback }];
+  const results: ToolResultBlock[] = calls.map((c) =>
+    c.name === SUBMIT_TOOL_NAME
+      ? { type: "tool_result", tool_use_id: c.id, content: feedback, is_error: true }
+      : { type: "tool_result", tool_use_id: c.id, content: "Not run: the report was submitted in the same turn.", is_error: true },
+  );
+  return [...transcript, { role: "user", content: results }];
+}
+
+export type AgentInput =
+  | { registry: ToolRegistry; firstMessage: string }
+  // a retry: the previous transcript plus why its answer was rejected (built with resumeMessages)
+  | { registry: ToolRegistry; messages: ChatMessage[] };
+
+export async function runAgent(deps: AgentDeps, input: AgentInput): Promise<AgentOutcome> {
   const tools = [...input.registry.definitions, submitReportTool()];
-  const messages: ChatMessage[] = [{ role: "user", content: input.firstMessage }];
+  const messages: ChatMessage[] = "messages" in input ? [...input.messages] : [{ role: "user", content: input.firstMessage }];
   const stats: AgentStats = { iterations: 0, inputTokens: 0, outputTokens: 0, toolCalls: 0 };
   let lastProblem: string | undefined; // why the most recent answer was rejected, if it was
 
@@ -74,7 +97,7 @@ export async function runAgent(deps: AgentDeps, input: { registry: ToolRegistry;
     if (calls.length === 0) {
       const text = res.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("");
       const parsed = parseReport(text);
-      if ("report" in parsed) return { ok: true, report: parsed.report, ...stats };
+      if ("report" in parsed) return { ok: true, report: parsed.report, transcript: messages, ...stats };
       lastProblem = parsed.error;
       messages.push({ role: "user", content: invalidReportMessage(parsed.error) });
       continue;
@@ -86,7 +109,7 @@ export async function runAgent(deps: AgentDeps, input: { registry: ToolRegistry;
     for (const call of calls) {
       if (call.name === SUBMIT_TOOL_NAME) {
         const parsed = RootCauseReportSchema.safeParse(call.input);
-        if (parsed.success) return { ok: true, report: parsed.data, ...stats };
+        if (parsed.success) return { ok: true, report: parsed.data, transcript: messages, ...stats };
         const issue = parsed.error.issues[0];
         lastProblem = `schema mismatch at ${issue?.path.join(".") || "(root)"}: ${issue?.message ?? "unknown"}`;
         results.push({ type: "tool_result", tool_use_id: call.id, content: invalidReportMessage(lastProblem), is_error: true });

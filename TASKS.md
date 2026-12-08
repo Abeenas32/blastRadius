@@ -60,12 +60,12 @@ Before ticking Phase 0/1 boxes below, re-verify each "Done when" once (cheap, ca
         dev-only; the reported C number needs the pinned Anthropic model.
 
 ## Phase 3 — Verification (days 12–13)
-- [ ] P3.1 verify/citations.ts. Tests: fabricated id, wrong quote, missing quote, ANSI/whitespace/path-separator
+- [x] P3.1 verify/citations.ts. (tests/citations.test.ts) Tests: fabricated id, wrong quote, missing quote, ANSI/whitespace/path-separator
   differences, quote spanning truncation marker, too-short quote, `rootCause.file` absent from cited evidence.
-- [ ] P3.2 verify/entailment.ts (haiku; input = quotes + statement only; log every verdict).
-  Done when: test asserts the prompt contains nothing but those two inputs.
-- [ ] P3.3 verify/gate.ts: layers combined, retry <= 2 with failure reasons fed back, then INSUFFICIENT_EVIDENCE.
-  Done when: test shows exactly 3 total attempts max.
+- [x] P3.2 verify/entailment.ts (haiku; input = quotes + statement only; log every verdict).
+  Done when: test asserts the prompt contains nothing but those two inputs. (tests/verify.test.ts)
+- [x] P3.3 verify/gate.ts: layers combined, retry <= 2 with failure reasons fed back, then INSUFFICIENT_EVIDENCE.
+  Done when: test shows exactly 3 total attempts max. (tests/verify.test.ts; retries continue the same transcript and evidence store)
 - [ ] P3.4 Orchestrator step 7. Score D and E.
   Done when: fabricated id and mismatched quote rejected end-to-end.
 

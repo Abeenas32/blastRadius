@@ -69,6 +69,18 @@ export function buildInvestigationMessage(input: {
   ].join("\n");
 }
 
+/**
+ * Sent back when a schema-valid report fails verification (step 7), with every reason, so one retry can fix all
+ * of them. The reasons are our own words (the verifier's), never repository text.
+ */
+export const verificationFailedMessage = (problems: readonly string[]): string =>
+  [
+    "Your report failed verification:",
+    ...problems.map((p) => `- ${p}`),
+    `Fix these: cite only stored evidence ids, copy quotes exactly, read more files if you need support, move`,
+    `unsupported suspicions to \`unverified\`. Then call ${SUBMIT_TOOL_NAME} again.`,
+  ].join("\n");
+
 /** Sent back when the model's answer is not a valid report, so it can correct it (counts as an iteration). */
 export const invalidReportMessage = (problem: string): string =>
   `Your report was rejected: ${problem}. Call ${SUBMIT_TOOL_NAME} with a report that matches its schema exactly (no extra keys).`;

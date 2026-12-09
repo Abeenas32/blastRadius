@@ -150,7 +150,7 @@ Tool outputs are given to the model inside delimited data blocks with an explici
 ## 8. LLM layer
 
 - One file (`agent/llm.ts`) is the only place that calls the provider.
-- Pinned models: agent/baseline `claude-sonnet-5-5`, entailment `claude-haiku-5-5`.
+- Pinned model (only provider: NVIDIA, changed 9 Dec 2026): agent/baseline/entailment `nvidia/nemotron-3.5-bolt-e4b`.
   Reported numbers use only these. Free models: development only.
 - Hand-rolled loop: call → execute tool(s) → append result → repeat; cap 12 iterations;
   per-case token budget; stop on schema-valid final answer.

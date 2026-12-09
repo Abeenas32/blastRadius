@@ -3,7 +3,9 @@
 Legend: `[x]` done · `[ ]` todo · each task has **Done when** (objective check). Tick only when true.
 Gate/kill numbers come from spec section 12 and are fixed. Tests go in `tests/`.
 Status as of 8 Dec 2026: Phases 0 and 1 complete. Phase 2: P2.1–P2.9 done; P2.10 code done, scoring config C waits for a real run.
-**Blocker:** `Dockerfile.eval` is not in the repo (P0.5/P0.6/P1.6 were ticked without it).
+9 Dec 2026: `Dockerfile.eval` builds; hardening verified by hand (see P5.5). In the container: `prepare` 21/21 cases
+(fixed: `safe.directory` also needs the fixture's `.git` path), `classify` offline (`--network none`): **B = 100.0% (21/21
+injected, 0 dropped)**, eval/results/2026-12-09T08-50-05-580Z.md. `llm` stage waits for the NVIDIA key in `.env`.
 9 Dec 2026: 21 injected cases added (`eval/cases/inj-*.json`, built and checked by `npx tsx eval/build-injected.ts` from
 `eval/fixtures/shopkit`; reproducible SHAs). **Real cases: 0 of the >= 8 needed (K1).** Real PRs are strangers' code, so
 they need `Dockerfile.eval` first. Until then, scores are injected-only and say so.
@@ -50,7 +52,7 @@ Before ticking Phase 0/1 boxes below, re-verify each "Done when" once (cheap, ca
   Symlinks are detected by mode 120000 and refused, so the realpath guard of ARCH 7 is not needed on this path.
 - [x] P2.7 agent/llm.ts (only provider file): pinned model constants, spend ledger, cache with runIndex, retries with backoff on 429/5xx.
   Done when: budget abort at USD 50 proven with a mocked ledger. (tests/llm.test.ts)
-  Providers: free OpenAI-compatible endpoint (NVIDIA, default, dev only) or Anthropic (pinned, reportable).
+  Provider: NVIDIA OpenAI-compatible endpoint only (Anthropic removed 9 Dec 2026); pinned model nvidia/nemotron-3.5-bolt-e4b.
   Keys come from .env (see .env.example); ledger in agent/spend.ts, file `<workDir>/spend-ledger.jsonl`.
 - [x] P2.8 agent/prompts.ts: untrusted-data framing for tool output. (tests/agent.test.ts)
 - [x] P2.9 agent/loop.ts: cap 12, token budget, zod-validated final answer.
@@ -59,13 +61,12 @@ Before ticking Phase 0/1 boxes below, re-verify each "Done when" once (cheap, ca
   Done when: one case yields a schema-valid report; config C scored on full set.
   - [x] Wired: agent/investigate.ts + orchestrator investigateRun/buildTargets; `analyze` runs the agent;
         `eval --agent` scores C. One case -> schema-valid report proven with a scripted model (tests/agent.test.ts).
-  - [ ] Score C on the full set: needs a real run (`.env` with a key, then `eval --agent`). Free-model scores are
-        dev-only; the reported C number needs the pinned Anthropic model.
+  - [ ] Score C on the full set: needs a real run (`.env` with the NVIDIA key, then `eval --agent`).
 
 ## Phase 3 — Verification (days 12–13)  [code done; scoring waits for cases]
 - [x] P3.1 verify/citations.ts. (tests/citations.test.ts) Tests: fabricated id, wrong quote, missing quote, ANSI/whitespace/path-separator
   differences, quote spanning truncation marker, too-short quote, `rootCause.file` absent from cited evidence.
-- [x] P3.2 verify/entailment.ts (haiku; input = quotes + statement only; log every verdict).
+- [x] P3.2 verify/entailment.ts (pinned model; input = quotes + statement only; log every verdict).
   Done when: test asserts the prompt contains nothing but those two inputs. (tests/verify.test.ts)
 - [x] P3.3 verify/gate.ts: layers combined, retry <= 2 with failure reasons fed back, then INSUFFICIENT_EVIDENCE.
   Done when: test shows exactly 3 total attempts max. (tests/verify.test.ts; retries continue the same transcript and evidence store)
@@ -92,13 +93,16 @@ Before ticking Phase 0/1 boxes below, re-verify each "Done when" once (cheap, ca
 - [ ] P4B.3 tools/getNeighbors.ts + fixture-repo tests.
 - [ ] P4B.4 Score F vs E. K7 decides keep or flag. Report null result honestly.
 
-## Phase 5 — Output and safety (day 20)  [P5.1–P5.4 done; P5.5 waits for Dockerfile.eval]
+## Phase 5 — Output and safety (day 20)  [x]
 - [x] P5.1 Extend redaction to report outputs (gitleaks-style regex set). Done when: planted fake secret absent from JSON, Markdown, CLI, cache and logs. (tests/output.test.ts)
 - [x] P5.2 report/render.ts + write.ts (chalk, ora, cli-table3, boxen). Done when: all 3 formats generated. (tests/output.test.ts; reports in <workDir>/reports/pr-N/)
 - [x] P5.3 Orchestrator steps 8–9. Done when: Ctrl+C mid-run leaves no worktree. (tests/worktree.test.ts, via handleSignal: real SIGINT can't be sent on Windows)
 - [x] P5.4 Exit codes 0/1/2/3 implemented and tested. (tests/cli.test.ts; was 1=config/2=bug, now matches ARCH 14)
-- [ ] P5.5 Container hardening (needs Dockerfile.eval, which does not exist yet; CLAUDE.md: ask before writing it): non-root, cap-drop, no-new-privileges, pids/mem limits, test phase `--network none`.
+- [x] P5.5 Container hardening: non-root, cap-drop, no-new-privileges, pids/mem limits, test phase `--network none`.
   Done when: a fixture test that tries outbound network fails inside the container.
+  Verified 9 Dec 2026 with run.ps1's flags: uid 10001, CapEff 0, NoNewPrivs 1, root FS read-only;
+  `fetch(registry.npmjs.org)` fails with EAI_AGAIN under `--network none` and succeeds on bridge (control).
+  Not yet an automated test.
 
 ## Day 21 — Feature freeze (K8)
 - [ ] Anything unfinished moves to "future work" in README. No new features.

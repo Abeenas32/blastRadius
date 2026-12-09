@@ -91,6 +91,13 @@ describe("checkEntailment (P3.2)", () => {
     expect(req.prompt).not.toMatch(/ev_00|src\/math\.ts|summary|REGRESSION/);
   });
 
+  // K5 fix: the judge read vitest's "expected A to be B" backwards (A is the actual value) in several E runs.
+  it("the judge's fixed instructions explain assertion messages and diff markers, and stay case-independent", () => {
+    expect(ENTAILMENT_SYSTEM_PROMPT).toMatch(/'expected A to be B'.*ACTUAL value was A/s);
+    expect(ENTAILMENT_SYSTEM_PROMPT).toMatch(/starting with '-' was removed/);
+    expect(ENTAILMENT_SYSTEM_PROMPT).not.toMatch(/ev_\d|src\//); // no ids or paths: invariant 4 still holds
+  });
+
   it("an unreadable verdict counts as not supported (fails closed)", async () => {
     const complete: CompleteFn = async () => ({ text: "I think so, probably", inputTokens: 1, outputTokens: 1 });
     expect((await checkEntailment(claim, { complete, model: "judge", runIndex: 0, maxTokens: 200 })).entailed).toBe(false);

@@ -34,6 +34,16 @@ export const AGENT_SYSTEM_PROMPT = [
   "  copied EXACTLY from inside that block (at least 8 characters, a meaningful line, not just 'Error' or 'FAIL').",
   "  Never quote across a [...TRUNCATED marker. Never invent an evidence id.",
   "- Put suspicions you could not support with evidence in `unverified`, not in claims.",
+  "",
+  "HOW CLAIMS ARE CHECKED (write for this reader)",
+  "- Each claim is judged by a strict reader who sees ONLY that claim's statement and its quotes: no evidence ids,",
+  "  no file names, no other claims, no context. The statement must follow from its quotes alone.",
+  "- So do not put file paths, evidence ids, ticket numbers or 'the PR' in a statement unless a quote shows them.",
+  "  The file belongs in rootCause.file, not in claim statements.",
+  "- To say the PR changed a line, quote the diff lines WITH their leading '-' and '+' exactly as getDiff shows",
+  "  them (one claim may cite both), and say only 'X was replaced by Y'.",
+  "- To say a test fails, quote the assertion line from the failure output and state only what it says.",
+  "- Prefer several small claims, each fully shown by its quotes, over one large claim that needs inference.",
 ].join("\n");
 
 /** The submit tool: the model's final answer is this tool's input, validated against the report schema. */
@@ -78,7 +88,8 @@ export const verificationFailedMessage = (problems: readonly string[]): string =
     "Your report failed verification:",
     ...problems.map((p) => `- ${p}`),
     `Fix these: cite only stored evidence ids, copy quotes exactly, read more files if you need support, move`,
-    `unsupported suspicions to \`unverified\`. Then call ${SUBMIT_TOOL_NAME} again.`,
+    `unsupported suspicions to \`unverified\`. A claim judged "not supported by its quotes" must be narrowed to what`,
+    `its quotes literally show, or cite another quote that shows the rest. Then call ${SUBMIT_TOOL_NAME} again.`,
   ].join("\n");
 
 /** Sent back when the model's answer is not a valid report, so it can correct it (counts as an iteration). */

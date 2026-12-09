@@ -68,6 +68,32 @@ describe("verifyCitations (P3.1)", () => {
     expect(verifyCitations(r, evidence)).toEqual({ ok: true });
   });
 
+  // K5 fix (9 Dec 2026): models re-indent or re-wrap code when they copy it (e.g. "-return x" for the diff line
+  // "-  return x"). Whitespace carries no meaning in these quotes, so a whitespace-free comparison is the fallback.
+  it("accepts a quote that differs from the evidence only in whitespace (indentation dropped after a diff marker)", () => {
+    const indented = buildEvidenceEntry({ id: "ev_009", kind: "tool", source: "getDiff {}", raw: "-    return Math.round(x * 100);\n+    return Math.floor(x * 100);" });
+    const r = report({ rootCause: { file: "src/math.ts" }, claims: [claim("ev_002", "=> a - b;"), claim("ev_009", "-return Math.round(x*100);\n+return Math.floor(x * 100);")] });
+    expect(verifyCitations(r, [...evidence, indented])).toEqual({ ok: true });
+  });
+
+  it("the whitespace fallback still rejects a changed character", () => {
+    const indented = buildEvidenceEntry({ id: "ev_009", kind: "tool", source: "getDiff {}", raw: "-    return Math.round(x * 100);" });
+    expect(problemsOf(report({ claims: [claim("ev_002", "=> a - b;"), claim("ev_009", "-return Math.ceil(x * 100);")] }), [...evidence, indented]).join()).toMatch(/not found in ev_009/);
+  });
+
+  it("the whitespace fallback still rejects a quote across a truncation marker", () => {
+    const long = `${"x".repeat(50)}
+const before = 1;
+${"y".repeat(200)}
+const after = 2;
+`;
+    const cut = buildEvidenceEntry({ id: "ev_001", kind: "tool", source: "readFile src/big.ts", raw: `src/big.ts
+${truncateWithMarker(long, 80)}` });
+    const marker = cut.normalized.slice(cut.normalized.indexOf("[...TRUNCATED"), cut.normalized.indexOf("]") + 1);
+    const squashed = report({ rootCause: { file: "src/big.ts" }, claims: [claim("ev_001", `constbefore=1;${marker.slice(0, 12).replace(/ /g, "")}`)] });
+    expect(problemsOf(squashed, [cut]).join()).toMatch(/truncation marker/);
+  });
+
   it("rejects a quote that spans a truncation marker", () => {
     const long = `${"x".repeat(50)}\nconst before = 1;\n${"y".repeat(200)}\nconst after = 2;\n`;
     const cut = buildEvidenceEntry({ id: "ev_001", kind: "tool", source: "readFile src/big.ts", raw: `src/big.ts\n${truncateWithMarker(long, 80)}` });

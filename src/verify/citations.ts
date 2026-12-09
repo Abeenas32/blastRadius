@@ -41,13 +41,29 @@ function occurrences(haystack: string, needle: string): number[] {
 
 type QuoteVerdict = "ok" | "absent" | "spans-marker";
 
-/** Is the quote in the entry's normalized text at a position that does not touch a truncation marker? */
-function locateQuote(entry: EvidenceEntry, quote: string): QuoteVerdict {
-  const hits = occurrences(entry.normalized, quote);
+/** Same check in one text: is `quote` in `text` at a position that does not touch a span matched by `marker`? */
+function locateIn(text: string, quote: string, marker: RegExp): QuoteVerdict {
+  const hits = occurrences(text, quote);
   if (hits.length === 0) return "absent";
-  const markers = [...entry.normalized.matchAll(MARKER_SPAN)].map((m) => [m.index, m.index + m[0].length] as const);
+  const markers = [...text.matchAll(marker)].map((m) => [m.index, m.index + m[0].length] as const);
   const clear = hits.some((start) => markers.every(([ms, me]) => start + quote.length <= ms || start >= me));
   return clear ? "ok" : "spans-marker";
+}
+
+const noSpace = (s: string): string => s.replace(/\s+/g, "");
+// The truncation marker as it looks once whitespace is removed ("[...TRUNCATED:120charsomitted]").
+const MARKER_SPAN_NO_SPACE = new RegExp(`${escapeRegExp(noSpace(TRUNCATION_MARKER))}[^\\]]*\\]`, "g");
+
+/**
+ * Is the quote in the entry's normalized text at a position that does not touch a truncation marker?
+ * Fallback (K5 fix, 9 Dec 2026): models re-indent or re-wrap code when copying it, e.g. "-return x" for the diff
+ * line "-    return x", and collapsing whitespace cannot repair a space that was dropped entirely. Whitespace carries
+ * no meaning in a quote, so a miss is retried with ALL whitespace removed from both sides. Every other character
+ * must still match exactly, the 8-character minimum still applies, and the truncation-marker rule is kept.
+ */
+function locateQuote(entry: EvidenceEntry, quote: string): QuoteVerdict {
+  const exact = locateIn(entry.normalized, quote, MARKER_SPAN);
+  return exact !== "absent" ? exact : locateIn(noSpace(entry.normalized), noSpace(quote), MARKER_SPAN_NO_SPACE);
 }
 
 /** Why one citation is invalid, or undefined when it points at real, specific, uncut stored text. */

@@ -11,7 +11,7 @@ describe("parseConfig", () => {
       maxRetries: 2,
       maxClusters: 3,
       budgetUsd: 50,
-      models: { agent: "claude-sonnet-5-5", entailment: "claude-haiku-5-5" },
+      models: { agent: "nvidia/nemotron-3.5-bolt-e4b", entailment: "nvidia/nemotron-3.5-bolt-e4b" },
     });
   });
   it("rejects unknown keys (typos)", () => {

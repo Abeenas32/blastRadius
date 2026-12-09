@@ -42,7 +42,7 @@ export function buildResultsTable(results: readonly CaseResult[], meta: ResultsM
   const ranA = results.some((r) => r.baselineAttempted);
 
   const lines: string[] = [];
-  if (!meta.reportable) lines.push(`> **NOT REPORTABLE**: produced with the development model \`${meta.model}\`. Reported numbers use the pinned models only (ARCH 8).`, "");
+  if (!meta.reportable) lines.push(`> **NOT REPORTABLE**: produced with the non-pinned model \`${meta.model}\`. Reported numbers use the pinned models only (ARCH 8).`, "");
   lines.push(
     `Agent model \`${meta.model}\`${meta.entailmentModel ? `, entailment model \`${meta.entailmentModel}\`` : ""}, provider ${meta.provider}.`,
     "",

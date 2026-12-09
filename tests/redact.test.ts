@@ -86,10 +86,10 @@ describe("redaction on every path where evidence or prompts are produced (P2.4 D
     let sentBody = "";
     const fakeFetch = (async (_url: string, init: { body: string }) => {
       sentBody = init.body;
-      return new Response(JSON.stringify({ content: [{ type: "text", text: "ok" }], stop_reason: "end_turn", usage: { input_tokens: 1, output_tokens: 1 } }));
+      return new Response(JSON.stringify({ choices: [{ message: { content: "ok" }, finish_reason: "stop" }], usage: { prompt_tokens: 1, completion_tokens: 1 } }));
     }) as unknown as typeof fetch;
 
-    const chat = createChat({ provider: "anthropic", apiKey: ownKey }, { fetchFn: fakeFetch });
+    const chat = createChat({ apiKey: ownKey, baseUrl: "https://llm.test/v1" }, { fetchFn: fakeFetch });
     await chat({
       model: "m",
       system: `system ${ownKey}`,

@@ -8,7 +8,7 @@ const IS_WINDOWS = process.platform === "win32";
 
 export type ShellResult = { exitCode: number | undefined; output: string; timedOut: boolean };
 
-// Only these variables reach child processes (section 13). Notably NOT: ANTHROPIC_API_KEY, GITHUB_TOKEN.
+// Only these variables reach child processes (section 13). Notably NOT: CHANGEPILOT_LLM_API_KEY, GITHUB_TOKEN.
 const ENV_ALLOWLIST = ["PATH", "HOME", "USERPROFILE", "TMPDIR", "TEMP", "TMP", "SystemRoot", "SHELL", "LANG"];
 
 /** Minimal, explicit environment for test/install processes. */

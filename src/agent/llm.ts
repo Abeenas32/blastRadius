@@ -6,17 +6,15 @@ import type { LlmCache } from "../utils/llmCache.js";
 // The ONLY file that talks to a model provider (ARCH 8). Plain fetch: no SDK, no classes.
 // Anything that needs a model takes a function (`ChatFn` or `CompleteFn`), so tests pass a fake and never spend money.
 //
-// Two providers sit behind the same ChatFn:
-//  - "openai-compatible": any /chat/completions endpoint. The default is NVIDIA's free endpoint, so development
-//    costs nothing. Free models are for DEVELOPMENT ONLY: reported numbers must use the pinned models below.
-//  - "anthropic": the pinned Claude models, for the numbers that go in the README.
-// The rest of the code speaks one message format (Anthropic-style content blocks); the OpenAI translation lives here.
+// One provider: NVIDIA's OpenAI-compatible /chat/completions endpoint (any compatible endpoint works via env).
+// The rest of the code speaks one message format (content blocks: text / tool_use / tool_result); the translation
+// to OpenAI's chat format lives here, so swapping the endpoint never touches the agent or the verifier.
 
 /** Pinned models (ARCH 8). Reported numbers use exactly these; config/schema.ts uses them as defaults. */
-export const PINNED_MODELS = { agent: "claude-sonnet-5-5", entailment: "claude-haiku-5-5" } as const;
+export const PINNED_MODELS = { agent: "nvidia/nemotron-3.5-bolt-e4b", entailment: "nvidia/nemotron-3.5-bolt-e4b" } as const;
 
-/** NVIDIA's free OpenAI-compatible endpoint and a model on it that supports tool calls. Placeholders: override via env. */
-export const FREE_DEFAULTS = { baseUrl: "https://integrate.api.nvidia.com/v1", model: "nvidia/nemotron-3.5-bolt-e4b" } as const;
+/** NVIDIA's OpenAI-compatible endpoint and the pinned model on it (supports tool calls). Override via env. */
+export const FREE_DEFAULTS = { baseUrl: "https://integrate.api.nvidia.com/v1", model: PINNED_MODELS.agent } as const;
 
 // ---------- message format used everywhere else ----------
 
@@ -53,9 +51,7 @@ export type CompleteFn = (req: LlmRequest) => Promise<LlmResponse>;
 
 // ---------- provider settings ----------
 
-export type ProviderSettings =
-  | { provider: "anthropic"; apiKey: string }
-  | { provider: "openai-compatible"; apiKey: string; baseUrl: string };
+export type ProviderSettings = { apiKey: string; baseUrl: string };
 
 export type ClientOptions = {
   fetchFn?: typeof fetch | undefined; // tests pass a fake
@@ -66,8 +62,20 @@ export type ClientOptions = {
 // ---------- shared: POST with retries ----------
 
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
-// Rate limit (429), server errors and Anthropic's "overloaded" (529) are worth retrying; anything else is our bug.
+// Rate limit (429), server errors and "overloaded" (529, sent by some gateways) are worth retrying; anything else is our bug.
 const RETRYABLE = new Set([429, 500, 502, 503, 504, 529]);
+
+const MAX_RETRY_AFTER_MS = 120_000;
+
+/**
+ * How long to wait before the next attempt. A server that says when to come back (Retry-After, in seconds)
+ * knows better than our guess, so it wins, capped at 2 minutes so a bad header cannot stall a run.
+ * Retry-After can also be an HTTP date; we ignore that form and fall back to the backoff.
+ */
+export function retryDelayMs(retryAfter: string | null, backoffMs: number): number {
+  const seconds = retryAfter === null ? NaN : Number(retryAfter);
+  return Number.isFinite(seconds) && seconds >= 0 ? Math.min(seconds * 1000, MAX_RETRY_AFTER_MS) : backoffMs;
+}
 
 /** POST JSON and return the parsed JSON. Retries rate-limit and server errors with exponential backoff. */
 function createPoster(
@@ -77,8 +85,11 @@ function createPoster(
   opts: ClientOptions,
 ): (body: unknown) => Promise<unknown> {
   const doFetch = opts.fetchFn ?? fetch;
-  const maxRetries = opts.maxRetries ?? 3;
-  const baseDelayMs = opts.baseDelayMs ?? 1000;
+  // NVIDIA's free tier limits requests PER MINUTE. The old 3 retries (1s+2s+4s = 7s of waiting) gave up
+  // long before the window reset and dropped whole eval cases. 6 retries from 2s wait ~2 minutes in total,
+  // which outlasts a one-minute window.
+  const maxRetries = opts.maxRetries ?? 6;
+  const baseDelayMs = opts.baseDelayMs ?? 2000;
 
   return async (body) => {
     // Last line of defence (ARCH 10): nothing leaves the machine unredacted, our own API key included.
@@ -87,7 +98,7 @@ function createPoster(
       const res = await doFetch(url, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: payload });
       if (res.ok) return res.json();
       if (RETRYABLE.has(res.status) && attempt < maxRetries) {
-        await sleep(baseDelayMs * 2 ** attempt);
+        await sleep(retryDelayMs(res.headers.get("retry-after"), baseDelayMs * 2 ** attempt));
         continue;
       }
       throw llmError(`LLM API error ${res.status} from ${new URL(url).host}: ${(await res.text()).slice(0, 300)}`);
@@ -95,52 +106,9 @@ function createPoster(
   };
 }
 
-// ---------- Anthropic ----------
+// ---------- OpenAI-compatible (NVIDIA endpoint by default) ----------
 
-const AnthropicApi = z.object({
-  content: z.array(z.record(z.string(), z.unknown())),
-  stop_reason: z.string().nullable().optional(),
-  usage: z.object({ input_tokens: z.number(), output_tokens: z.number() }),
-});
-
-/** Keep only the block kinds we understand (text, tool_use); anything else the API may add is ignored. */
-function toBlocks(raw: Record<string, unknown>[]): (TextBlock | ToolUseBlock)[] {
-  const out: (TextBlock | ToolUseBlock)[] = [];
-  for (const b of raw) {
-    if (b.type === "text" && typeof b.text === "string") out.push({ type: "text", text: b.text });
-    else if (b.type === "tool_use" && typeof b.id === "string" && typeof b.name === "string") {
-      out.push({ type: "tool_use", id: b.id, name: b.name, input: b.input });
-    }
-  }
-  return out;
-}
-
-function createAnthropicChat(apiKey: string, opts: ClientOptions): ChatFn {
-  const post = createPoster("https://api.anthropic.com/v1/messages", { "x-api-key": apiKey, "anthropic-version": "2023-06-01" }, apiKey, opts);
-  return async (req) => {
-    const json = await post({
-      model: req.model,
-      max_tokens: req.maxTokens,
-      temperature: 0, // as repeatable as the API allows
-      system: req.system,
-      messages: req.messages,
-      ...(req.tools.length > 0 ? { tools: req.tools } : {}),
-    });
-    const parsed = AnthropicApi.safeParse(json);
-    if (!parsed.success) throw llmError("Unexpected response shape from the Anthropic API");
-    return {
-      content: toBlocks(parsed.data.content),
-      stopReason: parsed.data.stop_reason ?? undefined,
-      inputTokens: parsed.data.usage.input_tokens,
-      outputTokens: parsed.data.usage.output_tokens,
-      cached: false,
-    };
-  };
-}
-
-// ---------- OpenAI-compatible (NVIDIA free endpoint by default) ----------
-
-/** Our Anthropic-style messages -> OpenAI chat messages. tool_use becomes tool_calls; tool_result becomes role "tool". */
+/** Our content-block messages -> OpenAI chat messages. tool_use becomes tool_calls; tool_result becomes role "tool". */
 export function toOpenAiMessages(system: string, messages: readonly ChatMessage[]): Record<string, unknown>[] {
   const out: Record<string, unknown>[] = [{ role: "system", content: system }];
   for (const m of messages) {
@@ -232,11 +200,9 @@ function createOpenAiCompatibleChat(apiKey: string, baseUrl: string, opts: Clien
 
 // ---------- public constructors ----------
 
-/** Build the ChatFn for the configured provider. */
+/** Build the ChatFn for the configured endpoint. */
 export function createChat(settings: ProviderSettings, opts: ClientOptions = {}): ChatFn {
-  return settings.provider === "anthropic"
-    ? createAnthropicChat(settings.apiKey, opts)
-    : createOpenAiCompatibleChat(settings.apiKey, settings.baseUrl, opts);
+  return createOpenAiCompatibleChat(settings.apiKey, settings.baseUrl, opts);
 }
 
 /** A one-shot completion on top of any ChatFn (used by the naive baseline, config A). */

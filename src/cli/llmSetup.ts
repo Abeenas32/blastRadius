@@ -25,18 +25,14 @@ export async function setupLlm(config: Config, env: Record<string, string | unde
   const settings = resolveLlmSettings(env, config);
   if (!settings) return undefined;
 
-  // Check the price before any call: a paid model without a price must fail now, not halfway through a run.
-  settings.priceFor(settings.models.agent);
-  settings.priceFor(settings.models.entailment);
-
   const ledger = await createSpendLedger({ file: join(config.workDir, "spend-ledger.jsonl"), limitUsd: config.budgetUsd });
   const paid = withSpendLedger(createChat(settings.provider), ledger, settings.priceFor);
   const cache = createLlmCache(config.cacheDir);
 
-  const where = settings.provider.provider === "anthropic" ? "Anthropic" : new URL(settings.provider.baseUrl).host;
+  const where = new URL(settings.provider.baseUrl).host;
   log.info(`LLM: ${settings.models.agent} via ${where}; spent so far $${ledger.total().toFixed(2)} of $${ledger.limitUsd}`);
   if (!settings.reportable) {
-    log.warn("development model (free endpoint): results are for development only, not for the reported table (ARCH 8)");
+    log.warn("model differs from the pinned models: results are for development only, not for the reported table (ARCH 8)");
   }
   return { settings, chat: withChatCache(paid, cache), complete: completeFromChat(paid), cache, ledger };
 }

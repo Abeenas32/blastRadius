@@ -62,12 +62,12 @@ export function registerEval(program: Command): void {
       });
 
       // Raw per-case results are kept (eval/results is git-ignored) so the table can be rebuilt without rerunning.
-      // `meta` records which model produced them: free/dev models are not reportable (ARCH 8).
+      // `meta` records which model produced them: only the pinned models are reportable (ARCH 8).
       await mkdir("eval/results", { recursive: true });
       const file = join("eval/results", `${new Date().toISOString().replace(/[:.]/g, "-")}.json`);
       const meta = llm
         ? {
-            provider: llm.settings.provider.provider,
+            provider: new URL(llm.settings.provider.baseUrl).host,
             model: llm.settings.models.agent,
             entailmentModel: llm.settings.models.entailment,
             configs: ["B", ...configs],

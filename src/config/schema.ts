@@ -45,8 +45,8 @@ export const ConfigSchema = z
     maxDiffChars: z.number().int().positive().default(60_000),
     maxLogChars: z.number().int().positive().default(20_000),
 
-    // USD per million tokens, per model. Deliberately NO defaults: copy the current numbers from
-    // Anthropic's pricing page. The eval refuses to spend money without them (budget guard, K9).
+    // USD per million tokens, per model. The NVIDIA endpoint is free, so unpriced models cost $0. Add an entry only
+    // for a paid endpoint, so the budget guard (K9) counts its calls.
     pricingUsdPerMTok: z
       .record(
         z.string(),

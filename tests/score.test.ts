@@ -51,7 +51,7 @@ describe("agent-config scoring", () => {
 
 describe("buildResultsTable (P6.1)", () => {
   it("has real, injected and combined columns, denominators, counts and the benchmark caveat", () => {
-    const md = buildResultsTable(results, { model: "m", provider: "anthropic", reportable: true });
+    const md = buildResultsTable(results, { model: "m", provider: "integrate.api.nvidia.com", reportable: true });
     expect(md).toMatch(/\| Metric \| real \| injected \| combined \|/);
     expect(md).toMatch(/\| Cases run \| 2 \| 2 \| 4 \|/);
     expect(md).toMatch(/E \(verify: full\): verified but wrong \| 50\.0% \(1\/2\)/);
@@ -60,6 +60,6 @@ describe("buildResultsTable (P6.1)", () => {
   });
 
   it("marks a development-model run as not reportable", () => {
-    expect(buildResultsTable(results, { model: "nvidia/x", provider: "openai-compatible", reportable: false })).toMatch(/^> \*\*NOT REPORTABLE\*\*/);
+    expect(buildResultsTable(results, { model: "nvidia/x", provider: "integrate.api.nvidia.com", reportable: false })).toMatch(/^> \*\*NOT REPORTABLE\*\*/);
   });
 });

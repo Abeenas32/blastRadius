@@ -5,7 +5,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { completeFromChat, createChat, FREE_DEFAULTS, PINNED_MODELS, toOpenAiMessages, type ChatFn, type ChatRequest } from "../src/agent/llm.js";
+import { completeFromChat, createChat, FREE_DEFAULTS, PINNED_MODELS, retryDelayMs, toOpenAiMessages, type ChatFn, type ChatRequest } from "../src/agent/llm.js";
 import { createSpendLedger, withSpendLedger } from "../src/agent/spend.js";
 import { resolveLlmSettings } from "../src/config/llmEnv.js";
 import { parseConfig } from "../src/config/schema.js";
@@ -55,7 +55,7 @@ describe("OpenAI-compatible provider (free NVIDIA endpoint by default)", () => {
 
   it("posts to <baseUrl>/chat/completions with a bearer key and function tools", async () => {
     const f = fakeFetch([openAiReply({ content: "ok" })]);
-    await createChat({ provider: "openai-compatible", apiKey: "nvapi-test-key-123", baseUrl: FREE_DEFAULTS.baseUrl + "/" }, { fetchFn: f.fn })(request);
+    await createChat({ apiKey: "nvapi-test-key-123", baseUrl: FREE_DEFAULTS.baseUrl + "/" }, { fetchFn: f.fn })(request);
     expect(f.sent[0]!.url).toBe("https://integrate.api.nvidia.com/v1/chat/completions");
     expect(f.sent[0]!.headers.authorization).toBe("Bearer nvapi-test-key-123");
     expect(f.sent[0]!.body.tools).toEqual([{ type: "function", function: { name: "readFile", description: "read", parameters: { type: "object" } } }]);
@@ -74,7 +74,7 @@ describe("OpenAI-compatible provider (free NVIDIA endpoint by default)", () => {
         "tool_calls",
       ),
     ]);
-    const res = await createChat({ provider: "openai-compatible", apiKey: "k-12345678", baseUrl: FREE_DEFAULTS.baseUrl }, { fetchFn: f.fn })(request);
+    const res = await createChat({ apiKey: "k-12345678", baseUrl: FREE_DEFAULTS.baseUrl }, { fetchFn: f.fn })(request);
     expect(res.stopReason).toBe("tool_use");
     expect(res.content).toEqual([
       { type: "tool_use", id: "a", name: "readFile", input: { path: "src/a.ts" } },
@@ -85,51 +85,64 @@ describe("OpenAI-compatible provider (free NVIDIA endpoint by default)", () => {
 
   it("retries 429 and 5xx with backoff, then succeeds", async () => {
     const f = fakeFetch([{ status: 429, body: {} }, { status: 503, body: {} }, openAiReply({ content: "ok" })]);
-    const chat = createChat({ provider: "openai-compatible", apiKey: "k-12345678", baseUrl: FREE_DEFAULTS.baseUrl }, { fetchFn: f.fn, baseDelayMs: 1 });
+    const chat = createChat({ apiKey: "k-12345678", baseUrl: FREE_DEFAULTS.baseUrl }, { fetchFn: f.fn, baseDelayMs: 1 });
     expect((await chat(request)).content).toEqual([{ type: "text", text: "ok" }]);
     expect(f.sent).toHaveLength(3);
   });
 
+  it("retryDelayMs prefers a numeric Retry-After, capped, and otherwise uses the backoff", () => {
+    expect(retryDelayMs("5", 2000)).toBe(5000);
+    expect(retryDelayMs("0", 2000)).toBe(0);
+    expect(retryDelayMs("9999", 2000)).toBe(120_000);
+    expect(retryDelayMs(null, 2000)).toBe(2000);
+    expect(retryDelayMs("Wed, 21 Oct 2026 07:28:00 GMT", 4000)).toBe(4000);
+  });
+
+  it("keeps retrying a rate limit past the old 3-retry limit", async () => {
+    const f = fakeFetch([{ status: 429, body: {} }, { status: 429, body: {} }, { status: 429, body: {} }, { status: 429, body: {} }, openAiReply({ content: "ok" })]);
+    const chat = createChat({ apiKey: "k-12345678", baseUrl: FREE_DEFAULTS.baseUrl }, { fetchFn: f.fn, baseDelayMs: 1 });
+    expect((await chat(request)).content).toEqual([{ type: "text", text: "ok" }]);
+    expect(f.sent).toHaveLength(5);
+  });
+
   it("does not retry a 400; it fails with an LLM error", async () => {
     const f = fakeFetch([{ status: 400, body: { error: "bad" } }]);
-    const chat = createChat({ provider: "openai-compatible", apiKey: "k-12345678", baseUrl: FREE_DEFAULTS.baseUrl }, { fetchFn: f.fn, baseDelayMs: 1 });
+    const chat = createChat({ apiKey: "k-12345678", baseUrl: FREE_DEFAULTS.baseUrl }, { fetchFn: f.fn, baseDelayMs: 1 });
     await expect(chat(request)).rejects.toMatchObject({ code: "LLM ERROR" });
     expect(f.sent).toHaveLength(1);
   });
 
   it("completeFromChat sends one user message and no tools", async () => {
     const f = fakeFetch([openAiReply({ content: "answer" })]);
-    const complete = completeFromChat(createChat({ provider: "openai-compatible", apiKey: "k-12345678", baseUrl: FREE_DEFAULTS.baseUrl }, { fetchFn: f.fn }));
+    const complete = completeFromChat(createChat({ apiKey: "k-12345678", baseUrl: FREE_DEFAULTS.baseUrl }, { fetchFn: f.fn }));
     expect((await complete({ model: "m", system: "s", prompt: "p", maxTokens: 5, runIndex: 0 })).text).toBe("answer");
     expect(f.sent[0]!.body.messages).toEqual([{ role: "system", content: "s" }, { role: "user", content: "p" }]);
     expect(f.sent[0]!.body.tools).toBeUndefined();
   });
 });
 
-describe("resolveLlmSettings: free by default, paid only when asked", () => {
+describe("resolveLlmSettings: NVIDIA only", () => {
   it("no key -> no LLM; the .env.example placeholder counts as no key", () => {
     expect(resolveLlmSettings({}, config)).toBeUndefined();
     expect(resolveLlmSettings({ CHANGEPILOT_LLM_API_KEY: "nvapi-REPLACE_ME" }, config)).toBeUndefined();
   });
 
-  it("a free key -> NVIDIA endpoint, free price, not reportable", () => {
+  it("an NVIDIA key -> NVIDIA endpoint, pinned models, free price, reportable", () => {
     const s = resolveLlmSettings({ CHANGEPILOT_LLM_API_KEY: "nvapi-abc123" }, config)!;
-    expect(s.provider).toEqual({ provider: "openai-compatible", apiKey: "nvapi-abc123", baseUrl: FREE_DEFAULTS.baseUrl });
-    expect(s.models.agent).toBe(FREE_DEFAULTS.model);
+    expect(s.provider).toEqual({ apiKey: "nvapi-abc123", baseUrl: FREE_DEFAULTS.baseUrl });
+    expect(s.models).toEqual(PINNED_MODELS);
     expect(s.priceFor(s.models.agent)).toEqual({ input: 0, output: 0 });
+    expect(s.reportable).toBe(true);
+  });
+
+  it("a model override is allowed but not reportable; it also becomes the entailment model", () => {
+    const s = resolveLlmSettings({ CHANGEPILOT_LLM_API_KEY: "nvapi-abc123", CHANGEPILOT_LLM_MODEL: "other/model" }, config)!;
+    expect(s.models).toEqual({ agent: "other/model", entailment: "other/model" });
     expect(s.reportable).toBe(false);
   });
 
-  it("anthropic only when the provider is set explicitly; pinned models; no price -> error", () => {
-    expect(resolveLlmSettings({ ANTHROPIC_API_KEY: "sk-real-looking-1" }, config)).toBeUndefined(); // default stays free
-    const s = resolveLlmSettings({ CHANGEPILOT_LLM_PROVIDER: "anthropic", ANTHROPIC_API_KEY: "sk-real-looking-1" }, config)!;
-    expect(s.models).toEqual(PINNED_MODELS);
-    expect(s.reportable).toBe(true);
-    expect(() => s.priceFor(s.models.agent)).toThrow(/pricingUsdPerMTok/);
-  });
-
-  it("ignores Claude Code / OpenRouter variables (ARCH 8)", () => {
-    expect(resolveLlmSettings({ ANTHROPIC_AUTH_TOKEN: "x-12345678", ANTHROPIC_BASE_URL: "https://openrouter.ai" }, config)).toBeUndefined();
+  it("ignores Anthropic / Claude Code / OpenRouter variables (ARCH 8)", () => {
+    expect(resolveLlmSettings({ ANTHROPIC_API_KEY: "sk-real-looking-1", ANTHROPIC_AUTH_TOKEN: "x-12345678", ANTHROPIC_BASE_URL: "https://openrouter.ai" }, config)).toBeUndefined();
   });
 });
 

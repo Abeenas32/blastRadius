@@ -33,21 +33,8 @@ ChangePilot is **not** a code reviewer and does **not** predict failures. It exp
 
 ## How it works in one minute
 
-```
-            ┌─────────────── deterministic: authoritative ───────────────┐
- PR #123 ─► │ fetch PR + merge-base ─► run tests at BOTH commits ─►       │
-            │ rerun failures ×3 ─► classify each test ─► overall label    │
-            └───────────────────────────────┬────────────────────────────┘
-                                            │ only if the PR is to blame
-            ┌──────────── LLM: untrusted until verified ─────────────────┐
-            │ agent reads diff / failures / code with read-only tools    │
-            │ ─► writes claims, each citing stored evidence              │
-            └───────────────────────────────┬────────────────────────────┘
-            ┌─────────────── deterministic: authoritative ───────────────┐
-            │ citation check ─► entailment judge ─► retry ≤ 2            │
-            │ ─► VERIFIED root cause  or  INSUFFICIENT_EVIDENCE          │
-            └────────────────────────────────────────────────────────────┘
-```
+<img width="2880" height="1684" alt="image" src="https://github.com/user-attachments/assets/6230ae9b-246d-4827-a4c3-80c9a01032c8" />
+
 
 Everything rests on three **trust zones**:
 

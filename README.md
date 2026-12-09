@@ -195,6 +195,9 @@ eval [--cases <dir>] [--configs A,C,D,E] [--runs <n>] [--classifier-only] [--age
 | `--runs <n>` | LLM runs per case. The final table uses 3. | 1 |
 | `--classifier-only` | no LLM at all: classification accuracy only, free | off |
 | `--agent` | shorthand for also scoring C | off |
+| `--fresh` | ignore the checkpoint of an unfinished earlier run | off |
+
+**Save as you go.** Each finished case is written to `.changepilot/eval-checkpoint.json`. If a run crashes, running the same command again reuses the finished cases and retries the dropped ones. "The same command" means the same configs, run count and models. The checkpoint is deleted once the results file is written.
 
 It writes `eval/results/<timestamp>.json` and `.md`. Run strangers' PRs **only** through the Docker runner described in [Evaluation](#evaluation).
 

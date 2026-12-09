@@ -18,6 +18,7 @@
 .EXAMPLE
   .\eval\docker\run.ps1 all
   .\eval\docker\run.ps1 llm -Configs A,C,D,E
+  .\eval\docker\run.ps1 llm -Configs A,C,D,E -Runs 3 -Fresh   # ignore an unfinished run's checkpoint
 #>
 param(
   [Parameter(Mandatory = $true, Position = 0)]
@@ -26,6 +27,9 @@ param(
   # string[]: PowerShell turns an unquoted `-Configs A,C,D,E` into an array; joined back to "A,C,D,E" below.
   [string[]]$Configs = @("A"),
   [int]$Runs = 1,
+  # The llm stage saves each finished case and, after a crash, continues where it stopped (src/eval/checkpoint.ts).
+  # -Fresh ignores that checkpoint and starts the eval over.
+  [switch]$Fresh,
   # Hosts the LLM stage may reach: the NVIDIA endpoint only.
   [string]$AllowHosts = "integrate.api.nvidia.com",
   [string]$Memory = "6g",
@@ -101,7 +105,7 @@ function Llm {
     Invoke-Docker run @Hardening @Mounts @OfflineNpm --network $Network `
       --env-file "$Root/.env" `
       -e NODE_USE_ENV_PROXY=1 -e "HTTPS_PROXY=http://changepilot:$Token@egress:3128" `
-      $Image eval --configs ($Configs -join ",") --runs $Runs
+      $Image eval --configs ($Configs -join ",") --runs $Runs @(if ($Fresh) { "--fresh" })
   } finally {
     Write-Host "--- egress proxy log ---"
     docker logs $ProxyName

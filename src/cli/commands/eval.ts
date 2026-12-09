@@ -4,13 +4,15 @@ import { InvalidArgumentError, type Command } from "commander";
 import { NO_LLM_MESSAGE } from "../../config/llmEnv.js";
 import { loadConfig } from "../../config/load.js";
 import { loadCases } from "../../eval/cases.js";
+import { clearCheckpoint, openCheckpoint } from "../../eval/checkpoint.js";
 import { buildResultsTable } from "../../eval/report.js";
 import { runEval, type EvalOptions } from "../../eval/runner.js";
 import { AGENT_CONFIGS, AGENT_LEVELS, formatSummary, type AgentConfig } from "../../eval/score.js";
 import { budgetError, configError } from "../../utils/error.js";
+import { log } from "../../utils/logger.js";
 import { investigateDeps, setupLlm } from "../llmSetup.js";
 
-type EvalFlags = { cases: string; runs: number; classifierOnly?: boolean; agent?: boolean; configs: string; config?: string; repo: string };
+type EvalFlags = { cases: string; runs: number; classifierOnly?: boolean; agent?: boolean; configs: string; config?: string; repo: string; fresh?: boolean };
 
 type LlmConfig = "A" | AgentConfig;
 
@@ -40,6 +42,7 @@ export function registerEval(program: Command): void {
     .option("--agent", "shorthand: also score config C")
     .option("--repo <path>", "folder to search for .changepilotrc.json", process.cwd())
     .option("--config <path>", "path to a config file")
+    .option("--fresh", "ignore the checkpoint of an unfinished earlier run and start over")
     .action(async (flags: EvalFlags) => {
       const config = await loadConfig({ cwd: flags.repo, configPath: flags.config });
       const cases = await loadCases(flags.cases);
@@ -52,6 +55,21 @@ export function registerEval(program: Command): void {
       const agents: EvalOptions["agents"] = {};
       if (llm) for (const cfg of AGENT_CONFIGS) if (configs.has(cfg)) agents[cfg] = investigateDeps(llm, config, AGENT_LEVELS[cfg]);
 
+      // Save-as-you-go (eval/checkpoint.ts): an interrupted run with the same settings continues where it stopped.
+      // The file lives in workDir, which is a Docker volume in the sandbox, so it survives a crashed container.
+      const checkpointPath = join(config.workDir, "eval-checkpoint.json");
+      const { checkpoint, resumed } = await openCheckpoint(
+        checkpointPath,
+        {
+          configs: ["B", ...configs],
+          runs: flags.runs,
+          model: llm?.settings.models.agent ?? "none",
+          entailmentModel: llm?.settings.models.entailment ?? "none",
+        },
+        flags.fresh === true,
+      );
+      if (resumed > 0) log.info(`resuming: ${resumed} case(s) already done in ${checkpointPath} (use --fresh to start over)`);
+
       const { results, budgetHit } = await runEval({
         cases,
         config,
@@ -59,6 +77,7 @@ export function registerEval(program: Command): void {
         baseline: llm && configs.has("A") ? { complete: llm.complete, cache: llm.cache, model: llm.settings.models.agent } : undefined,
         agents,
         ledger: llm?.ledger,
+        checkpoint,
       });
 
       // Raw per-case results are kept (eval/results is git-ignored) so the table can be rebuilt without rerunning.
@@ -78,6 +97,9 @@ export function registerEval(program: Command): void {
       // P6.1: the README table, generated from these exact results (never edit numbers by hand).
       const table = file.replace(/\.json$/, ".md");
       await writeFile(table, buildResultsTable(results, meta), "utf8");
+      // The full results are on disk now, so the checkpoint has done its job. After a budget stop it is KEPT:
+      // raising the budget and rerunning then continues instead of paying for the finished cases again.
+      if (!budgetHit) await clearCheckpoint(checkpointPath);
 
       console.log(formatSummary(results));
       if (llm && !llm.settings.reportable) console.log(`model: ${llm.settings.models.agent} (development only, not reportable)`);

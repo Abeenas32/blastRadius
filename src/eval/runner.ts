@@ -11,6 +11,7 @@ import type { LlmCache } from "../utils/llmCache.js";
 import { log } from "../utils/logger.js";
 import { runBaseline } from "./baseline.js";
 import type { EvalCase } from "./cases.js";
+import type { Checkpoint } from "./checkpoint.js";
 import { countUnsupportedClaims, verifyCitations } from "../verify/citations.js";
 import type { Investigation } from "../agent/investigate.js";
 import { AGENT_CONFIGS, type AgentConfig, type AgentResult, type CaseResult } from "./score.js";
@@ -27,6 +28,7 @@ export type EvalOptions = {
   baseline: { complete: CompleteFn; cache: LlmCache; model: string } | undefined; // config A; undefined = skip
   agents: Partial<Record<AgentConfig, Omit<InvestigateDeps, "runIndex">>>; // configs C/D/E to run; {} = none
   ledger: SpendLedger | undefined; // where spend is read from (cost per case); undefined = no LLM, no cost
+  checkpoint?: Checkpoint | undefined; // save-as-you-go: reuse finished cases, record each new one (eval/checkpoint.ts)
 };
 
 export type EvalRun = { results: CaseResult[]; budgetHit: boolean };
@@ -48,9 +50,16 @@ export async function runEval(opts: EvalOptions): Promise<EvalRun> {
   const results: CaseResult[] = [];
 
   for (const c of opts.cases) {
+    const saved = opts.checkpoint?.lookup(c);
+    if (saved !== undefined) {
+      log.info(`case ${c.id} (${c.source}): reused from checkpoint`);
+      results.push(...saved);
+      continue;
+    }
     const started = Date.now();
     log.info(`case ${c.id} (${c.source})`);
     const caseConfig = applyOverrides(config, c.config);
+    const firstOfCase = results.length; // this case's results are results.slice(firstOfCase) once it finishes
 
     try {
       // Steps 1-4 once per case: ground truth does not change between LLM runs.
@@ -107,6 +116,8 @@ export async function runEval(opts: EvalOptions): Promise<EvalRun> {
           error: base?.error,
         });
       }
+      // Saved only after ALL runs of the case finished: a half-done case is never reused as if it were complete.
+      await opts.checkpoint?.record(c, results.slice(firstOfCase));
     } catch (err) {
       if (isBudgetError(err)) {
         log.warn(`${(err as Error).message} Stopping the eval; results so far are kept.`);

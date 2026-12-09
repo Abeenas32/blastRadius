@@ -3,7 +3,10 @@
 Legend: `[x]` done · `[ ]` todo · each task has **Done when** (objective check). Tick only when true.
 Gate/kill numbers come from spec section 12 and are fixed. Tests go in `tests/`.
 Status as of 8 Dec 2026: Phases 0 and 1 complete. Phase 2: P2.1–P2.9 done; P2.10 code done, scoring config C waits for a real run.
-**Blocker:** `eval/cases/` and `Dockerfile.eval` are not in the repo (P0.5/P0.6/P1.6 were ticked without them). Every scoring step waits for the cases.
+**Blocker:** `Dockerfile.eval` is not in the repo (P0.5/P0.6/P1.6 were ticked without it).
+9 Dec 2026: 21 injected cases added (`eval/cases/inj-*.json`, built and checked by `npx tsx eval/build-injected.ts` from
+`eval/fixtures/shopkit`; reproducible SHAs). **Real cases: 0 of the >= 8 needed (K1).** Real PRs are strangers' code, so
+they need `Dockerfile.eval` first. Until then, scores are injected-only and say so.
 `npm run check` = typecheck + tests. Classifier spec rows are tested in tests/classifier.test.ts.
 Before ticking Phase 0/1 boxes below, re-verify each "Done when" once (cheap, catches silent drift).
 

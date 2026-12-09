@@ -1,0 +1,20 @@
+{
+  "id": "inj-04-jpy-decimals",
+  "source": "injected",
+  "repo": ".changepilot/fixtures/shopkit",
+  "baseSha": "31c679c64809a45be286e7bee1026bab62a65548",
+  "prSha": "d523e003c2dc4d1a25770f9d1cf059dda92a3432",
+  "expectedClassification": "REGRESSION",
+  "rootCauseFile": "src/currencies.ts",
+  "rootCauseSymbol": "CURRENCIES",
+  "rootCauseInDiff": true,
+  "failingTests": [
+    "tests/format.test.ts :: formatMoney formats yen without decimals"
+  ],
+  "notes": "JPY decimals set to 2 in the currency table. The failing test is in format.test.ts; the change is data in currencies.ts.",
+  "config": {
+    "installCommand": "npm ci --ignore-scripts --no-audit --no-fund",
+    "testCommand": "npx vitest run",
+    "reporter": "vitest"
+  }
+}

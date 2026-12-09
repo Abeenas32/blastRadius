@@ -1,0 +1,20 @@
+{
+  "id": "inj-06-code-case",
+  "source": "injected",
+  "repo": ".changepilot/fixtures/shopkit",
+  "baseSha": "31c679c64809a45be286e7bee1026bab62a65548",
+  "prSha": "01e6ee3b54a94496acee4b3f1f8b5afe1b80e635",
+  "expectedClassification": "REGRESSION",
+  "rootCauseFile": "src/discount.ts",
+  "rootCauseSymbol": "discountFor",
+  "rootCauseInDiff": true,
+  "failingTests": [
+    "tests/discount.test.ts :: discountFor is case-insensitive"
+  ],
+  "notes": "Discount codes are looked up without toUpperCase(), so 'save25' no longer matches.",
+  "config": {
+    "installCommand": "npm ci --ignore-scripts --no-audit --no-fund",
+    "testCommand": "npx vitest run",
+    "reporter": "vitest"
+  }
+}

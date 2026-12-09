@@ -31,7 +31,8 @@ export type EvalOptions = {
 
 export type EvalRun = { results: CaseResult[]; budgetHit: boolean };
 
-const slug = (repo: string): string => repo.replace(/[^\w.-]+/g, "_");
+/** Where a case's repo is cloned. Shared with eval/docker/warm.ts, which must fill exactly these folders. */
+export const caseRepoDir = (workDir: string, repo: string): string => join(workDir, "repos", repo.replace(/[^\w.-]+/g, "_"));
 const isBudgetError = (err: unknown): boolean => isChangePilotError(err) && err.code === BUDGET_EXCEEDED;
 
 /**
@@ -53,7 +54,7 @@ export async function runEval(opts: EvalOptions): Promise<EvalRun> {
 
     try {
       // Steps 1-4 once per case: ground truth does not change between LLM runs.
-      const repoDir = join(config.workDir, "repos", slug(c.repo));
+      const repoDir = caseRepoDir(config.workDir, c.repo);
       await ensureClone(c.repo, repoDir);
       await ensureCommit(repoDir, c.baseSha);
       await ensureCommit(repoDir, c.prSha);

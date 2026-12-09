@@ -1,0 +1,21 @@
+{
+  "id": "inj-03-format-padding",
+  "source": "injected",
+  "repo": ".changepilot/fixtures/shopkit",
+  "baseSha": "31c679c64809a45be286e7bee1026bab62a65548",
+  "prSha": "8f5849d101c2e9a2aecf9f085ba1c932c31ed4bb",
+  "expectedClassification": "REGRESSION",
+  "rootCauseFile": "src/format.ts",
+  "rootCauseSymbol": "formatMoney",
+  "rootCauseInDiff": true,
+  "failingTests": [
+    "tests/format.test.ts :: formatMoney formats euros",
+    "tests/format.test.ts :: formatMoney pads single-digit cents"
+  ],
+  "notes": "formatMoney() no longer pads the fraction: 505 cents prints $5.5, 1000 euro cents prints €10.0.",
+  "config": {
+    "installCommand": "npm ci --ignore-scripts --no-audit --no-fund",
+    "testCommand": "npx vitest run",
+    "reporter": "vitest"
+  }
+}

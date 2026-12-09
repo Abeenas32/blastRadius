@@ -1,0 +1,21 @@
+{
+  "id": "inj-21-changed-failure",
+  "source": "injected",
+  "repo": ".changepilot/fixtures/shopkit",
+  "baseSha": "593af0b42d468371f626140b250f82e293974008",
+  "prSha": "f22410ab9caa3d20a864eff7b33eec2eb9d241db",
+  "expectedClassification": "CHANGED_FAILURE",
+  "rootCauseFile": "src/tax.ts",
+  "rootCauseSymbol": "TAX_RATES",
+  "rootCauseInDiff": true,
+  "failingTests": [
+    "tests/cart.test.ts :: cart applies the flat discount on a large cart",
+    "tests/tax.test.ts :: tax rounds tax to the nearest cent"
+  ],
+  "notes": "Base already fails the TX rounding test (floored tax). The PR changes the TX rate 6.25 -> 6.5, so the same test now fails with a different value.",
+  "config": {
+    "installCommand": "npm ci --ignore-scripts --no-audit --no-fund",
+    "testCommand": "npx vitest run",
+    "reporter": "vitest"
+  }
+}

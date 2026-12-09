@@ -1,0 +1,16 @@
+{
+  "id": "inj-19-fixed-by-pr",
+  "source": "injected",
+  "repo": ".changepilot/fixtures/shopkit",
+  "baseSha": "593af0b42d468371f626140b250f82e293974008",
+  "prSha": "ce01089530ef0f59056629ea265faf724e5e4d73",
+  "expectedClassification": "FIXED_BY_PR",
+  "rootCauseInDiff": true,
+  "failingTests": [],
+  "notes": "Base branch floors tax (tests fail there); this PR restores rounding and every test passes. Classifier control case.",
+  "config": {
+    "installCommand": "npm ci --ignore-scripts --no-audit --no-fund",
+    "testCommand": "npx vitest run",
+    "reporter": "vitest"
+  }
+}

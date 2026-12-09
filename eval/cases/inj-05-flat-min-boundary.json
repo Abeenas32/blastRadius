@@ -1,0 +1,20 @@
+{
+  "id": "inj-05-flat-min-boundary",
+  "source": "injected",
+  "repo": ".changepilot/fixtures/shopkit",
+  "baseSha": "31c679c64809a45be286e7bee1026bab62a65548",
+  "prSha": "980162cc800ebebc049e087b615589fccdde970e",
+  "expectedClassification": "REGRESSION",
+  "rootCauseFile": "src/discount.ts",
+  "rootCauseSymbol": "discountFor",
+  "rootCauseInDiff": true,
+  "failingTests": [
+    "tests/discount.test.ts :: discountFor applies a flat discount at exactly the minimum subtotal"
+  ],
+  "notes": "Off-by-one at the boundary: `<` became `<=`, so a subtotal of exactly 5000 gets no FLAT500 discount.",
+  "config": {
+    "installCommand": "npm ci --ignore-scripts --no-audit --no-fund",
+    "testCommand": "npx vitest run",
+    "reporter": "vitest"
+  }
+}

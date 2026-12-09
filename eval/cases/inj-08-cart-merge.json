@@ -1,0 +1,20 @@
+{
+  "id": "inj-08-cart-merge",
+  "source": "injected",
+  "repo": ".changepilot/fixtures/shopkit",
+  "baseSha": "31c679c64809a45be286e7bee1026bab62a65548",
+  "prSha": "179de69f9236dabbe206ce3549e45ced15500fcb",
+  "expectedClassification": "REGRESSION",
+  "rootCauseFile": "src/cart.ts",
+  "rootCauseSymbol": "addItem",
+  "rootCauseInDiff": true,
+  "failingTests": [
+    "tests/cart.test.ts :: cart merges repeated SKUs into one line"
+  ],
+  "notes": "addItem() merges a SKU only when the quantity also matches, so adding 1 then 2 mugs gives two lines.",
+  "config": {
+    "installCommand": "npm ci --ignore-scripts --no-audit --no-fund",
+    "testCommand": "npx vitest run",
+    "reporter": "vitest"
+  }
+}

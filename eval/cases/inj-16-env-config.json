@@ -1,0 +1,17 @@
+{
+  "id": "inj-16-env-config",
+  "source": "injected",
+  "repo": ".changepilot/fixtures/shopkit",
+  "baseSha": "31c679c64809a45be286e7bee1026bab62a65548",
+  "prSha": "06b165c1f43a55e1c7371c0eb60ad7e5f63f0cb3",
+  "expectedClassification": "ENV_BROKEN_BY_PR",
+  "rootCauseFile": "vitest.config.ts",
+  "rootCauseInDiff": true,
+  "failingTests": [],
+  "notes": "vitest.config.ts imports a module that the PR never added, so the test runner cannot start at the PR head.",
+  "config": {
+    "installCommand": "npm ci --ignore-scripts --no-audit --no-fund",
+    "testCommand": "npx vitest run",
+    "reporter": "vitest"
+  }
+}

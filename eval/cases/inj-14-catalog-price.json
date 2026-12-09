@@ -1,0 +1,23 @@
+{
+  "id": "inj-14-catalog-price",
+  "source": "injected",
+  "repo": ".changepilot/fixtures/shopkit",
+  "baseSha": "31c679c64809a45be286e7bee1026bab62a65548",
+  "prSha": "657adb3003a7d5c4bec5f9e49d80b953c866c4bc",
+  "expectedClassification": "REGRESSION",
+  "rootCauseFile": "tests/helpers/catalog.ts",
+  "rootCauseSymbol": "MUG",
+  "rootCauseInDiff": true,
+  "failingTests": [
+    "tests/cart.test.ts :: cart applies the flat discount on a large cart",
+    "tests/cart.test.ts :: cart charges tax on the discounted amount",
+    "tests/cart.test.ts :: cart computes the subtotal",
+    "tests/cart.test.ts :: cart computes totals without a code"
+  ],
+  "notes": "Root cause is a shared TEST helper, not product code: the mug price changed but the cart test expectations did not.",
+  "config": {
+    "installCommand": "npm ci --ignore-scripts --no-audit --no-fund",
+    "testCommand": "npx vitest run",
+    "reporter": "vitest"
+  }
+}

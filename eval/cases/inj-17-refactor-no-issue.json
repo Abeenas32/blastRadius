@@ -1,0 +1,16 @@
+{
+  "id": "inj-17-refactor-no-issue",
+  "source": "injected",
+  "repo": ".changepilot/fixtures/shopkit",
+  "baseSha": "31c679c64809a45be286e7bee1026bab62a65548",
+  "prSha": "e30472dbaab32fbe57c7571a15f11782fb98e018",
+  "expectedClassification": "NO_ISSUE",
+  "rootCauseInDiff": true,
+  "failingTests": [],
+  "notes": "Pure rename of a private helper. All tests pass at both commits. Classifier control case; no LLM run.",
+  "config": {
+    "installCommand": "npm ci --ignore-scripts --no-audit --no-fund",
+    "testCommand": "npx vitest run",
+    "reporter": "vitest"
+  }
+}

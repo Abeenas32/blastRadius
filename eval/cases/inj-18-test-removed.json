@@ -1,0 +1,16 @@
+{
+  "id": "inj-18-test-removed",
+  "source": "injected",
+  "repo": ".changepilot/fixtures/shopkit",
+  "baseSha": "31c679c64809a45be286e7bee1026bab62a65548",
+  "prSha": "58260346d349bd09388ddb01d93b75acc9d1b3d3",
+  "expectedClassification": "TEST_REMOVED",
+  "rootCauseInDiff": true,
+  "failingTests": [],
+  "notes": "Deletes src/csv.ts and its tests. Everything that remains passes. Classifier control case; no LLM run.",
+  "config": {
+    "installCommand": "npm ci --ignore-scripts --no-audit --no-fund",
+    "testCommand": "npx vitest run",
+    "reporter": "vitest"
+  }
+}

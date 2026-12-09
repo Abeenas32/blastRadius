@@ -1,0 +1,13 @@
+# Nothing secret or bulky goes into the image. .env stays on the host; the LLM stage passes it with --env-file.
+.env
+.env.*
+!.env.example
+.git
+node_modules
+dist
+.changepilot
+eval/results
+eval/cache
+eval/fixtures
+*.log
+*.pdf

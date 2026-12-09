@@ -1,0 +1,19 @@
+{
+  "id": "inj-20-pre-existing",
+  "source": "injected",
+  "repo": ".changepilot/fixtures/shopkit",
+  "baseSha": "593af0b42d468371f626140b250f82e293974008",
+  "prSha": "1c684965b91cc5434f6304679fb3f3f8301e9488",
+  "expectedClassification": "PRE_EXISTING",
+  "rootCauseInDiff": true,
+  "failingTests": [
+    "tests/cart.test.ts :: cart applies the flat discount on a large cart",
+    "tests/tax.test.ts :: tax rounds tax to the nearest cent"
+  ],
+  "notes": "Base branch already fails (floored tax). The PR only edits the README; the same tests fail the same way.",
+  "config": {
+    "installCommand": "npm ci --ignore-scripts --no-audit --no-fund",
+    "testCommand": "npx vitest run",
+    "reporter": "vitest"
+  }
+}

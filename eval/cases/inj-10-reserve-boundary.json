@@ -1,0 +1,20 @@
+{
+  "id": "inj-10-reserve-boundary",
+  "source": "injected",
+  "repo": ".changepilot/fixtures/shopkit",
+  "baseSha": "31c679c64809a45be286e7bee1026bab62a65548",
+  "prSha": "c721ca7e1eaadde2f605ecbaaca61392e49e3368",
+  "expectedClassification": "REGRESSION",
+  "rootCauseFile": "src/inventory.ts",
+  "rootCauseSymbol": "reserve",
+  "rootCauseInDiff": true,
+  "failingTests": [
+    "tests/inventory.test.ts :: inventory can reserve the last unit"
+  ],
+  "notes": "reserve() refuses when stock equals the requested quantity (`<` became `<=`), so the last unit cannot be sold.",
+  "config": {
+    "installCommand": "npm ci --ignore-scripts --no-audit --no-fund",
+    "testCommand": "npx vitest run",
+    "reporter": "vitest"
+  }
+}

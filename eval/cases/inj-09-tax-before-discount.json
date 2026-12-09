@@ -1,0 +1,21 @@
+{
+  "id": "inj-09-tax-before-discount",
+  "source": "injected",
+  "repo": ".changepilot/fixtures/shopkit",
+  "baseSha": "31c679c64809a45be286e7bee1026bab62a65548",
+  "prSha": "0fd138432a8f3b5040a6dd8c5b5a79bfd106e2db",
+  "expectedClassification": "REGRESSION",
+  "rootCauseFile": "src/cart.ts",
+  "rootCauseSymbol": "totals",
+  "rootCauseInDiff": true,
+  "failingTests": [
+    "tests/cart.test.ts :: cart applies the flat discount on a large cart",
+    "tests/cart.test.ts :: cart charges tax on the discounted amount"
+  ],
+  "notes": "totals() charges tax on the pre-discount subtotal instead of the discounted amount.",
+  "config": {
+    "installCommand": "npm ci --ignore-scripts --no-audit --no-fund",
+    "testCommand": "npx vitest run",
+    "reporter": "vitest"
+  }
+}

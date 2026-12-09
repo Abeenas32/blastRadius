@@ -1,0 +1,23 @@
+{
+  "id": "inj-02-percent-trunc",
+  "source": "injected",
+  "repo": ".changepilot/fixtures/shopkit",
+  "baseSha": "31c679c64809a45be286e7bee1026bab62a65548",
+  "prSha": "856d84186ace640893e1108eff0b5278c228c383",
+  "expectedClassification": "REGRESSION",
+  "rootCauseFile": "src/money.ts",
+  "rootCauseSymbol": "percentOf",
+  "rootCauseInDiff": true,
+  "failingTests": [
+    "tests/cart.test.ts :: cart applies the flat discount on a large cart",
+    "tests/cart.test.ts :: cart charges tax on the discounted amount",
+    "tests/money.test.ts :: money takes a percentage, rounded to the nearest unit",
+    "tests/tax.test.ts :: tax rounds tax to the nearest cent"
+  ],
+  "notes": "percentOf() truncates instead of rounding. Failing tests are mostly in tax and cart tests, not in money's own file: the root cause is one hop away from the failures.",
+  "config": {
+    "installCommand": "npm ci --ignore-scripts --no-audit --no-fund",
+    "testCommand": "npx vitest run",
+    "reporter": "vitest"
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "id": "inj-01-multiply-floor",
+  "source": "injected",
+  "repo": ".changepilot/fixtures/shopkit",
+  "baseSha": "31c679c64809a45be286e7bee1026bab62a65548",
+  "prSha": "32c18b3a307ca577fbc2c03af441455b6f338019",
+  "expectedClassification": "REGRESSION",
+  "rootCauseFile": "src/money.ts",
+  "rootCauseSymbol": "multiply",
+  "rootCauseInDiff": true,
+  "failingTests": [
+    "tests/money.test.ts :: money multiplies and rounds half up"
+  ],
+  "notes": "multiply() rounds with Math.floor instead of Math.round; 333 * 1.5 gives 499, not 500.",
+  "config": {
+    "installCommand": "npm ci --ignore-scripts --no-audit --no-fund",
+    "testCommand": "npx vitest run",
+    "reporter": "vitest"
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "id": "inj-13-csv-escaped-quote",
+  "source": "injected",
+  "repo": ".changepilot/fixtures/shopkit",
+  "baseSha": "31c679c64809a45be286e7bee1026bab62a65548",
+  "prSha": "566969d200e77cb869474af9999b60326efcd10e",
+  "expectedClassification": "REGRESSION",
+  "rootCauseFile": "src/csv.ts",
+  "rootCauseSymbol": "parseCsvLine",
+  "rootCauseInDiff": true,
+  "failingTests": [
+    "tests/csv.test.ts :: parseCsvLine unescapes doubled quotes"
+  ],
+  "notes": "An escaped quote (\"\") is skipped but no longer appended, so '\"say \"\"hi\"\"\"' parses as 'say hi'.",
+  "config": {
+    "installCommand": "npm ci --ignore-scripts --no-audit --no-fund",
+    "testCommand": "npx vitest run",
+    "reporter": "vitest"
+  }
+}

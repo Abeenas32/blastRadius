@@ -1,0 +1,51 @@
+# Sandbox for eval runs of other people's PRs (ARCH 10). Never run strangers' PRs on the host.
+# Use eval/docker/run.ps1, which adds the runtime hardening a Dockerfile cannot set:
+#   --cap-drop=ALL, --security-opt=no-new-privileges, --pids-limit, --memory, --read-only,
+#   network on for the prepare stage, --network none for the test stage.
+# This is a container, not a VM. ARCH 10 hard trigger: before running untrusted contributor PRs on a normal machine,
+# replace it with a real sandbox (gVisor, E2B, Daytona).
+
+# Same Node version as development (v26.14.0), so test runs behave the same in and out of the container.
+FROM node:26.14.0-bookworm-slim
+
+# git: cloning, worktrees, merge-base. ca-certificates: HTTPS to GitHub / npm / the LLM API.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends git ca-certificates \
+ && rm -rf /var/lib/apt/lists/*
+
+# Fixed, unprivileged uid/gid. run.ps1 passes --user 10001:10001 too, so a changed image cannot silently run as root.
+RUN groupadd --gid 10001 runner \
+ && useradd --uid 10001 --gid runner --create-home --home-dir /home/runner --shell /usr/sbin/nologin runner
+
+# The injected-case fixture repo is bind-mounted read-only from the host, so its owner is not `runner`. git refuses
+# to read such a repo ("dubious ownership") unless it is listed here. Only that one path is trusted, not '*'.
+RUN git config --system safe.directory /app/.changepilot/fixtures/shopkit
+
+WORKDIR /app
+
+# Dependencies first (layer cache). --ignore-scripts: no install script of any dependency runs during the build.
+COPY package.json package-lock.json ./
+RUN npm ci --ignore-scripts --no-audit --no-fund && npm cache clean --force
+
+COPY tsconfig.json .changepilotrc.json ./
+COPY bin ./bin
+COPY src ./src
+COPY eval/cases ./eval/cases
+COPY eval/docker ./eval/docker
+
+# Writable places. The root FS is read-only at run time, so these become volumes / bind mounts:
+#   /app/.changepilot  clones, worktrees (via TMPDIR), LLM cache, spend ledger   -> named volume
+#   /app/eval/results  eval output                                                -> host folder
+# An empty named volume is initialised from the image, so it inherits this ownership.
+RUN mkdir -p /app/.changepilot/tmp /app/eval/results \
+ && chown -R runner:runner /app/.changepilot /app/eval/results
+
+# Worktrees go under TMPDIR (src/workspace/worktree.ts uses os.tmpdir()), so they live on the volume, not in /tmp.
+ENV HOME=/home/runner \
+    TMPDIR=/app/.changepilot/tmp \
+    CI=true
+
+USER runner
+
+ENTRYPOINT ["node", "--import", "tsx", "bin/changePilot.ts"]
+CMD ["--help"]

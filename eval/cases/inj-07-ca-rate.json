@@ -1,0 +1,21 @@
+{
+  "id": "inj-07-ca-rate",
+  "source": "injected",
+  "repo": ".changepilot/fixtures/shopkit",
+  "baseSha": "31c679c64809a45be286e7bee1026bab62a65548",
+  "prSha": "915a126be4bff0b806e2e62ec22aba765a6c41d5",
+  "expectedClassification": "REGRESSION",
+  "rootCauseFile": "src/tax.ts",
+  "rootCauseSymbol": "TAX_RATES",
+  "rootCauseInDiff": true,
+  "failingTests": [
+    "tests/cart.test.ts :: cart charges tax on the discounted amount",
+    "tests/tax.test.ts :: tax knows the California rate"
+  ],
+  "notes": "CA rate changed 7.25 -> 7.5. Breaks the tax test and a cart totals test.",
+  "config": {
+    "installCommand": "npm ci --ignore-scripts --no-audit --no-fund",
+    "testCommand": "npx vitest run",
+    "reporter": "vitest"
+  }
+}

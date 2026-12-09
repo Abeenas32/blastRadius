@@ -1,0 +1,20 @@
+{
+  "id": "inj-11-release-overwrite",
+  "source": "injected",
+  "repo": ".changepilot/fixtures/shopkit",
+  "baseSha": "31c679c64809a45be286e7bee1026bab62a65548",
+  "prSha": "54d5e5af1871d3c3d07a1ff25104811ac968173b",
+  "expectedClassification": "REGRESSION",
+  "rootCauseFile": "src/inventory.ts",
+  "rootCauseSymbol": "release",
+  "rootCauseInDiff": true,
+  "failingTests": [
+    "tests/inventory.test.ts :: inventory releases stock back"
+  ],
+  "notes": "release() overwrites the stock level with the released quantity instead of adding to it.",
+  "config": {
+    "installCommand": "npm ci --ignore-scripts --no-audit --no-fund",
+    "testCommand": "npx vitest run",
+    "reporter": "vitest"
+  }
+}

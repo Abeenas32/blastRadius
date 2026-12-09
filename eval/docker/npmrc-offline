@@ -1,0 +1,7 @@
+# Mounted as npm's global config in the TEST stage only: installs come from the cache the prepare stage filled.
+# A package missing from the cache then fails the install (BASELINE_UNAVAILABLE / ENV_BROKEN_BY_PR), it never
+# reaches the network, because this stage has none.
+offline=true
+audit=false
+fund=false
+update-notifier=false

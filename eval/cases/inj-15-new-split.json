@@ -1,0 +1,20 @@
+{
+  "id": "inj-15-new-split",
+  "source": "injected",
+  "repo": ".changepilot/fixtures/shopkit",
+  "baseSha": "31c679c64809a45be286e7bee1026bab62a65548",
+  "prSha": "fe5f9a0b231d4fe6e56d403bfa62b82d364e5c10",
+  "expectedClassification": "NEW_TEST_FAILS",
+  "rootCauseFile": "src/money.ts",
+  "rootCauseSymbol": "splitEvenly",
+  "rootCauseInDiff": true,
+  "failingTests": [
+    "tests/split.test.ts :: splitEvenly gives the remainder to the first parts so the total is kept"
+  ],
+  "notes": "New function and new test file. splitEvenly() drops the remainder (1000 / 3 -> 333 x 3), so its new test fails; nothing old breaks.",
+  "config": {
+    "installCommand": "npm ci --ignore-scripts --no-audit --no-fund",
+    "testCommand": "npx vitest run",
+    "reporter": "vitest"
+  }
+}

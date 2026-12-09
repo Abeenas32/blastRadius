@@ -1,0 +1,20 @@
+{
+  "id": "real-lux-1336",
+  "source": "real",
+  "repo": "moment/luxon",
+  "baseSha": "d6ea633661b606333286b12bd04db3391dd7a353",
+  "prSha": "3858a2aa4b5f270351a2fe0df216a1c3e3dd7216",
+  "expectedClassification": "FIXED_BY_PR",
+  "rootCauseInDiff": false,
+  "failingTests": [
+    "test/datetime/tokenParse.test.js :: DateTime.fromFormat() respects Settings.twoDigitCutoffYear when parsing yy to the right century",
+    "test/datetime/tokenParse.test.js :: DateTime.fromFormat() respects Settings.twoDigitCutoffYear when parsing two digit weekYear to the right century",
+    "test/impl/english.test.js :: <suite failed to run>"
+  ],
+  "notes": "PR #1336 (moment/luxon), commit 3858a2a: fixes the tokenParse test import that d6ea633 (PR #1330) broke (ReferenceError: Settings is not defined), and the test/impl/english.test.js suite that stopped loading. Tests that fail at both commits are calendar/locale formatting differences under Node 26 ICU (environment, same at both).",
+  "config": {
+    "installCommand": "npm ci --ignore-scripts --no-audit --no-fund",
+    "testCommand": "TZ=America/New_York npx jest",
+    "reporter": "jest"
+  }
+}

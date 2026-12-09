@@ -1,0 +1,35 @@
+{
+  "id": "real-lux-1369",
+  "source": "real",
+  "repo": "moment/luxon",
+  "baseSha": "e78105211d8161a218b2e7518adc333c3b2e312b",
+  "prSha": "b7676940cae9f916e428cf9c59b2ea8bf13f2158",
+  "expectedClassification": "PRE_EXISTING",
+  "rootCauseInDiff": false,
+  "failingTests": [
+    "test/datetime/format.test.js :: DateTime#toLocaleString can override the dateTime's output calendar",
+    "test/datetime/toFormat.test.js :: DateTime#toFormat('ffff') returns a long date/time representation without seconds",
+    "test/datetime/toFormat.test.js :: DateTime#toFormat('FFFF') returns a long date/time representation without seconds",
+    "test/interval/format.test.js :: Interval#toLocaleString defaults to the DATE_SHORT format",
+    "test/interval/format.test.js :: Interval#toLocaleString accepts numbering system settings from the start DateTime",
+    "test/interval/format.test.js :: Interval#toLocaleString accepts ouptput calendar settings from the start DateTime",
+    "test/interval/format.test.js :: Interval#toLocaleString accepts options to the formatter",
+    "test/interval/format.test.js :: Interval#toLocaleString can override the start DateTime's locale",
+    "test/interval/format.test.js :: Interval#toLocaleString can override the start DateTime's numbering system",
+    "test/interval/format.test.js :: Interval#toLocaleString can override the start DateTime's output calendar",
+    "test/interval/format.test.js :: Interval#toLocaleString shows things in the right IANA zone",
+    "test/interval/format.test.js :: Interval#toLocaleString shows things in the right fixed-offset zone",
+    "test/interval/format.test.js :: Interval#toLocaleString shows things in the right fixed-offset zone when showing the zone",
+    "test/interval/format.test.js :: Interval#toLocaleString shows things with UTC if fixed-offset with 0 offset is used",
+    "test/interval/format.test.js :: Interval#toLocaleString does the best it can with unsupported fixed-offset zone when showing the zone",
+    "test/interval/format.test.js :: Interval#toLocaleString uses locale-appropriate time formats",
+    "test/interval/format.test.js :: Interval#toLocaleString sets the separator between days for same-month dates",
+    "test/datetime/tokenParse.test.js :: DateTime.fromFormatExplain() parses localized string with numberingSystem correctly"
+  ],
+  "notes": "PR #1369 (moment/luxon), commit b767694: the same 18 tests fail at both commits with the same errors (locale/calendar formatting under the Node 26 ICU data, an environment difference from the 2023 CI). The PR does not change them.",
+  "config": {
+    "installCommand": "npm ci --ignore-scripts --no-audit --no-fund",
+    "testCommand": "TZ=America/New_York npx jest",
+    "reporter": "jest"
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "id": "real-cmd-2251-fixed",
+  "source": "real",
+  "repo": "tj/commander.js",
+  "baseSha": "5a795857e7bf2542916fbca14af69399de5eb605",
+  "prSha": "8e95a38033102b29e7ca44d76ece3df397da5913",
+  "expectedClassification": "NO_ISSUE",
+  "rootCauseInDiff": false,
+  "failingTests": [],
+  "notes": "PR #2251 (tj/commander.js) after its \"Fix test and JSDoc\" commit 8e95a38: the Jest suite passes at both commits.",
+  "config": {
+    "installCommand": "npm ci --ignore-scripts --no-audit --no-fund",
+    "testCommand": "npx jest",
+    "reporter": "jest"
+  }
+}

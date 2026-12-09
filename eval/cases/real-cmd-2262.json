@@ -1,0 +1,16 @@
+{
+  "id": "real-cmd-2262",
+  "source": "real",
+  "repo": "tj/commander.js",
+  "baseSha": "64c2bceb0cd875c1de8c0048631a5fe3572abff7",
+  "prSha": "9d595ff9bd72c3e2afd8ca5dfb2971778da2d6e4",
+  "expectedClassification": "NO_ISSUE",
+  "rootCauseInDiff": false,
+  "failingTests": [],
+  "notes": "PR #2262 (tj/commander.js), commit 9d595ff: the Jest suite passes at both commits (its follow-up fix concerned typings, which Jest does not run).",
+  "config": {
+    "installCommand": "npm ci --ignore-scripts --no-audit --no-fund",
+    "testCommand": "npx jest",
+    "reporter": "jest"
+  }
+}

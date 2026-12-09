@@ -1,0 +1,23 @@
+{
+  "id": "real-cmd-1807",
+  "source": "real",
+  "repo": "tj/commander.js",
+  "baseSha": "471ec400b846e46584664c90459418abf7accca2",
+  "prSha": "555b029d61908f90f3611fe06458b44f6ac75c31",
+  "expectedClassification": "REGRESSION",
+  "rootCauseFile": "lib/command.js",
+  "rootCauseSymbol": "addArgument",
+  "rootCauseInDiff": true,
+  "failingTests": [
+    "tests/help.visibleArguments.test.js :: visibleArguments when argument and argument description then returned",
+    "tests/help.visibleArguments.test.js :: visibleArguments when argument and legacy argument description then returned",
+    "tests/help.visibleArguments.test.js :: visibleArguments when arguments and some described then all returned",
+    "tests/help.visibleArguments.test.js :: visibleArguments when arguments and some legacy described then all returned"
+  ],
+  "notes": "PR #1807 (tj/commander.js), commit 555b029: adding an argument to a command now attaches the command's _i18n object to it, so visibleArguments() no longer deep-equals a fresh Argument. The PR then patched the tests (c246b56).",
+  "config": {
+    "installCommand": "npm ci --ignore-scripts --no-audit --no-fund",
+    "testCommand": "npx jest",
+    "reporter": "jest"
+  }
+}

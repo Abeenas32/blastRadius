@@ -1,0 +1,20 @@
+{
+  "id": "real-cmd-1365",
+  "source": "real",
+  "repo": "tj/commander.js",
+  "baseSha": "b4fbe678efcf3c51fec2b7710fe529eaa0b7e0ec",
+  "prSha": "2ea761932da0801dd2ec246e7389d30fa9d41e18",
+  "expectedClassification": "REGRESSION",
+  "rootCauseFile": "index.js",
+  "rootCauseSymbol": "visibleCommands",
+  "rootCauseInDiff": true,
+  "failingTests": [
+    "tests/command.helpCommand.test.js :: help command listed in helpInformation when add custom help command then custom help command"
+  ],
+  "notes": "PR #1365 (tj/commander.js), commit 2ea7619: the help command name is now split on spaces, so an existing test that adds a help command named \"help command\" no longer finds it in the help text. The PR then changed the test (36b3be7).",
+  "config": {
+    "installCommand": "npm ci --ignore-scripts --no-audit --no-fund",
+    "testCommand": "npx jest",
+    "reporter": "jest"
+  }
+}

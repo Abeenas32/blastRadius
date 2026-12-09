@@ -23,10 +23,11 @@ param(
   [Parameter(Mandatory = $true, Position = 0)]
   [ValidateSet("build", "prepare", "classify", "llm", "all")]
   [string]$Stage,
-  [string]$Configs = "A",
+  # string[]: PowerShell turns an unquoted `-Configs A,C,D,E` into an array; joined back to "A,C,D,E" below.
+  [string[]]$Configs = @("A"),
   [int]$Runs = 1,
-  # Hosts the LLM stage may reach. Defaults cover the free NVIDIA endpoint and Anthropic.
-  [string]$AllowHosts = "integrate.api.nvidia.com,api.anthropic.com",
+  # Hosts the LLM stage may reach: the NVIDIA endpoint only.
+  [string]$AllowHosts = "integrate.api.nvidia.com",
   [string]$Memory = "6g",
   [int]$Cpus = 4
 )
@@ -100,7 +101,7 @@ function Llm {
     Invoke-Docker run @Hardening @Mounts @OfflineNpm --network $Network `
       --env-file "$Root/.env" `
       -e NODE_USE_ENV_PROXY=1 -e "HTTPS_PROXY=http://changepilot:$Token@egress:3128" `
-      $Image eval --configs $Configs --runs $Runs
+      $Image eval --configs ($Configs -join ",") --runs $Runs
   } finally {
     Write-Host "--- egress proxy log ---"
     docker logs $ProxyName

@@ -1,0 +1,19 @@
+{
+  "id": "real-cmd-1828",
+  "source": "real",
+  "repo": "tj/commander.js",
+  "baseSha": "198c6e42cdcd0eca3f797a32a3c4e160250f50c0",
+  "prSha": "e8a1f91a9c4128ff805bcb43b32de8021bff194d",
+  "expectedClassification": "NEW_TEST_FAILS",
+  "rootCauseFile": "tests/help.showGlobalOptions.test.js",
+  "rootCauseInDiff": true,
+  "failingTests": [
+    "tests/help.showGlobalOptions.test.js :: when showGlobalOptions:true and sortOptions: true then global options sorted"
+  ],
+  "notes": "PR #1828 (tj/commander.js), commit e8a1f91: a test added by the PR expects \"Global Options\" followed by a newline, but help prints \"Global Options:\". The PR fixed the test (79309bf).",
+  "config": {
+    "installCommand": "npm ci --ignore-scripts --no-audit --no-fund",
+    "testCommand": "npx jest",
+    "reporter": "jest"
+  }
+}

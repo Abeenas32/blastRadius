@@ -1,0 +1,19 @@
+{
+  "id": "real-lux-803b",
+  "source": "real",
+  "repo": "moment/luxon",
+  "baseSha": "b3cd8c9a44436aa0e2b8b55e5566759a0f9af5c2",
+  "prSha": "7099d38e452e804fe4907e60aa02ff2d9ebe7f50",
+  "expectedClassification": "REGRESSION",
+  "rootCauseFile": "test/datetime/format.test.js",
+  "rootCauseInDiff": true,
+  "failingTests": [
+    "test/datetime/format.test.js :: DateTime#toISOTime() can output the basic format"
+  ],
+  "notes": "PR #803 (moment/luxon), commit 7099d38: the PR edits the existing test \"DateTime#toISOTime() can output the basic format\" and adds an expectation of \"092354Z\" right after setting seconds and milliseconds to 0; the actual value is \"092300Z\". Fixed in the PR by 0a12a42. Failures present at both commits are Node 26 ICU formatting differences.",
+  "config": {
+    "installCommand": "npm ci --ignore-scripts --no-audit --no-fund",
+    "testCommand": "TZ=America/New_York npx jest",
+    "reporter": "jest"
+  }
+}

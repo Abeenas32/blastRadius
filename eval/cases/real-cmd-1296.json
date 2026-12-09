@@ -1,0 +1,20 @@
+{
+  "id": "real-cmd-1296",
+  "source": "real",
+  "repo": "tj/commander.js",
+  "baseSha": "84fe0da4628c0fc93026a2ffae6a40cd4de68954",
+  "prSha": "f49d2e36b5ff3ff534791f0c94b293ada82107fb",
+  "expectedClassification": "REGRESSION",
+  "rootCauseFile": "index.js",
+  "rootCauseSymbol": "_getHelpContext",
+  "rootCauseInDiff": true,
+  "failingTests": [
+    "tests/command.executableSubcommand.test.js :: when no command missing then display help"
+  ],
+  "notes": "PR #1296 (tj/commander.js), commit f49d2e3: help output now goes through `write = process.stdout.write` / `process.stderr.write`, an unbound method reference, so the call fails. The PR fixed it in 0606acb (\"Put back write wrapper to fix unit test\").",
+  "config": {
+    "installCommand": "npm ci --ignore-scripts --no-audit --no-fund",
+    "testCommand": "npx jest",
+    "reporter": "jest"
+  }
+}

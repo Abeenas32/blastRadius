@@ -4,10 +4,10 @@
   "repo": "tj/commander.js",
   "baseSha": "5a795857e7bf2542916fbca14af69399de5eb605",
   "prSha": "8e95a38033102b29e7ca44d76ece3df397da5913",
-  "expectedClassification": "NO_ISSUE",
+  "expectedClassification": "TEST_REMOVED",
   "rootCauseInDiff": false,
   "failingTests": [],
-  "notes": "PR #2251 (tj/commander.js) after its \"Fix test and JSDoc\" commit 8e95a38: the Jest suite passes at both commits.",
+  "notes": "PR #2251 (tj/commander.js) after its \"Fix test and JSDoc\" commit 8e95a38: no test fails at either commit, but the PR deletes tests/help.wrap.test.js. Relabelled NO_ISSUE -> TEST_REMOVED on 9 Dec 2026, after the first full classify run: the probe facts show tests/help.wrap.test.js (all passing at the baseline) deleted at the PR (replaced by tests/help.boxWrap.test.js). The original label looked only at failures. See eval/errors.md, \"Label corrections\".",
   "config": {
     "installCommand": "npm ci --ignore-scripts --no-audit --no-fund",
     "testCommand": "npx jest",

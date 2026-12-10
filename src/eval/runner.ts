@@ -153,5 +153,6 @@ function toAgentResult(inv: Investigation | undefined): AgentResult {
     claimCounts: countUnsupportedClaims(report, inv.evidence),
     attempts: res.attempts,
     detail: res.status === "insufficient_evidence" ? res.problems.join("; ") : undefined,
+    droppedClaims: res.status === "verified" ? res.droppedClaims : undefined,
   };
 }

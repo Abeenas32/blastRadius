@@ -59,7 +59,7 @@ export type EvidenceStore = ReturnType<typeof createEvidenceStore>;
  * closing tag inside the content is defanged: otherwise a file could end the fence early and write "instructions".
  * (Only this model-facing copy is changed; the stored `raw` is untouched.)
  */
-export function fenceEvidence(entry: EvidenceEntry): string {
+export function fenceEvidence(entry: Pick<EvidenceEntry, "id" | "source" | "raw">): string {
   const body = entry.raw.replace(/<\/evidence/gi, "<\\/evidence");
   const source = entry.source.replace(/"/g, "'");
   return `<evidence id="${entry.id}" source="${source}">\n${body}\n</evidence>`;

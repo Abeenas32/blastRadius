@@ -169,3 +169,41 @@ describe("verifyWithRetry (P3.3)", () => {
     expect(out.status).toBe("no_report");
   });
 });
+
+// Idea 3 (10 Dec 2026): after the last retry, keep the claims that pass instead of discarding the whole report.
+describe("partial reports (idea 3)", () => {
+  const goodClaim = good.claims[0]!;
+  const badClaim = { statement: "x", evidence: [{ evidenceId: "ev_003", quote: "this text is nowhere in the diff" }] };
+
+  it("keeps the valid claims and reports how many were dropped", async () => {
+    const m = submitting([{ ...good, claims: [goodClaim, badClaim] }]);
+    const out = await verifyWithRetry(gate(m.chat, "citations"), await setup());
+    expect(out).toMatchObject({ status: "verified", attempts: 3, droppedClaims: 1 });
+    if (out.status !== "verified") throw new Error("expected verified");
+    expect(out.report.claims).toEqual([goodClaim]);
+    expect(m.seen).toHaveLength(3); // the retries still happen first: a full report is preferred
+  });
+
+  it("still refuses when the root-cause file is cited only by dropped claims", async () => {
+    // The only claim that cites the diff of src/math.ts is invalid; the valid one quotes the failure output only.
+    const failureOnly = { statement: "the test fails", evidence: [{ evidenceId: "ev_001", quote: "expected -1 to be 3" }] };
+    const m = submitting([{ ...good, claims: [failureOnly, badClaim] }]);
+    expect((await verifyWithRetry(gate(m.chat, "citations"), await setup())).status).toBe("insufficient_evidence");
+  });
+
+  it("at level full, a claim the judge rejects is dropped too, and a report left with no claims is refused", async () => {
+    const both = { ...good, claims: [goodClaim, { ...goodClaim, statement: "an overreaching claim" }] };
+    // Each attempt judges claims 1 and 2: the judge always accepts the first and rejects the second.
+    const judge = { complete: (async (req) => ({ text: JSON.stringify({ entailed: !req.prompt.includes("overreaching"), reason: "r" }), inputTokens: 1, outputTokens: 1 })) as CompleteFn, model: "judge", runIndex: 0, maxTokens: 200 };
+    const out = await verifyWithRetry(gate(submitting([both]).chat, "full", { entailment: judge }), await setup());
+    expect(out).toMatchObject({ status: "verified", droppedClaims: 1 });
+
+    const reject = { ...judge, complete: (async () => ({ text: '{"entailed": false, "reason": "no"}', inputTokens: 1, outputTokens: 1 })) as CompleteFn };
+    expect((await verifyWithRetry(gate(submitting([both]).chat, "full", { entailment: reject }), await setup())).status).toBe("insufficient_evidence");
+  });
+
+  it("a report that verifies in full has no droppedClaims", async () => {
+    const out = await verifyWithRetry(gate(submitting([good]).chat, "citations"), await setup());
+    expect(out).not.toHaveProperty("droppedClaims");
+  });
+});

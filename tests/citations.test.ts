@@ -129,3 +129,36 @@ ${truncateWithMarker(long, 80)}` });
     expect(problemsOf(r).length).toBe(3); // two bad refs + root cause now unsupported
   });
 });
+
+// Fix 3 (10 Dec 2026): on real PRs most rejected attempts were "quote not found" (eval/errors.md).
+describe("fix 3: rendering noise in quotes, and closest-line hints", () => {
+  const JEST = [
+    "Expected substring: \"Global Options\"",
+    "Received string:    \"Usage:  sub1 [options]·",
+    "Received message:   \"Cannot read properties of undefined (reading 'Symbol(kState)')\"",
+    "      at Command.outputHelp (index.js:1680:17)",
+  ].join("\n");
+  const jestEv = [buildEvidenceEntry({ id: "ev_010", kind: "tool", source: "getFailure {}", raw: JEST })];
+  const withQuote = (quote: string): RootCauseReport =>
+    report({ rootCause: { file: "index.js" }, claims: [claim("ev_010", quote), claim("ev_010", "Command.outputHelp (index.js:1680:17)")] });
+
+  it("accepts a quote whose quote characters the model escaped", () => {
+    expect(problemsOf(withQuote("Received message:   \\\"Cannot read properties of undefined (reading 'Symbol(kState)')\\\""), jestEv)).toEqual([]);
+  });
+  it("accepts a quote that drops Jest's trailing-space marker", () => {
+    expect(problemsOf(withQuote("Received string: \"Usage: sub1 [options]"), jestEv)).toEqual([]);
+  });
+  it("accepts curly quotes for straight ones", () => {
+    expect(problemsOf(withQuote("Expected substring: “Global Options”"), jestEv)).toEqual([]);
+  });
+  it("still rejects a quote that changes real content", () => {
+    expect(problemsOf(withQuote("Cannot read properties of null (reading 'Symbol(kState)')"), jestEv)[0]).toMatch(/not found/);
+  });
+  it("returns the closest real line as a hint for a quote that was not found, and none for other problems", () => {
+    const res = verifyCitations(withQuote("Cannot read properties of null (reading kState)"), jestEv);
+    if (res.ok) throw new Error("expected a failure");
+    expect(res.hints).toEqual([{ evidenceId: "ev_010", line: JEST.split("\n")[2]!.trim() }]);
+    const boiler = verifyCitations(withQuote("expected to be true"), jestEv);
+    expect(boiler.ok ? [] : boiler.hints).toEqual([]);
+  });
+});

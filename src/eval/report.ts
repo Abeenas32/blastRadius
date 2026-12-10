@@ -1,6 +1,6 @@
 import {
   acrossRuns, agentRootCauseAccuracy, AGENT_CONFIGS, AGENT_LEVELS, citationValidity, classificationAccuracy, droppedCases,
-  insufficientRate, rootCauseAccuracy, totalCost, unsupportedClaimRate, verifiedButWrong,
+  insufficientRate, partialReportRate, rootCauseAccuracy, totalCost, unsupportedClaimRate, verifiedButWrong,
   type AgentConfig, type CaseResult, type Ratio,
 } from "./score.js";
 
@@ -65,6 +65,8 @@ export function buildResultsTable(results: readonly CaseResult[], meta: ResultsM
       lines.push(
         row(`${label}: INSUFFICIENT_EVIDENCE rate`, subsets, (rs) => pct(insufficientRate(rs, cfg))),
         row(`${label}: verified but wrong`, subsets, (rs) => pct(verifiedButWrong(rs, cfg))),
+        // Idea 3: how many verified answers were partial (failed claims removed). Shown so a reader can discount them.
+        row(`${label}: verified as partial report`, subsets, (rs) => pct(partialReportRate(rs, cfg))),
       );
     }
     lines.push(
@@ -78,6 +80,8 @@ export function buildResultsTable(results: readonly CaseResult[], meta: ResultsM
   );
   const dropped = droppedCases(results);
   if (dropped.length > 0) lines.push("", `Dropped: ${dropped.join(", ")}.`);
-  lines.push("", "12 real cases is not a benchmark (ARCH 15).");
+  // The caveat states the actual real-case count of THIS run (it used to be a hardcoded "12" from the plan).
+  const realCases = caseCount(results.filter((r) => r.source === "real"));
+  lines.push("", `${realCases} real case${realCases === 1 ? "" : "s"} is not a benchmark (ARCH 15).`);
   return lines.join("\n");
 }

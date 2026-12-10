@@ -55,7 +55,7 @@ describe("buildResultsTable (P6.1)", () => {
     expect(md).toMatch(/\| Metric \| real \| injected \| combined \|/);
     expect(md).toMatch(/\| Cases run \| 2 \| 2 \| 4 \|/);
     expect(md).toMatch(/E \(verify: full\): verified but wrong \| 50\.0% \(1\/2\)/);
-    expect(md).toContain("12 real cases is not a benchmark");
+    expect(md).toContain("2 real cases is not a benchmark");
     expect(md).not.toContain("NOT REPORTABLE");
   });
 

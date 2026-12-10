@@ -17,7 +17,7 @@ import { redact, redactDeep } from "../security/redact.js";
 //     never mistakes a rejected hypothesis for a finding.
 
 type GroupView =
-  | { kind: "verified"; title: string; file: string; summary: string; claims: { statement: string; refs: string }[]; unverified: string[]; attempts: number }
+  | { kind: "verified"; title: string; file: string; summary: string; claims: { statement: string; refs: string }[]; unverified: string[]; attempts: number; droppedClaims: number }
   | { kind: "insufficient"; title: string; attempts: number; problems: string[] }
   | { kind: "no_report"; title: string; reason: string };
 
@@ -49,6 +49,7 @@ export function buildView(r: AnalyzeResult): ReportView {
       claims: report.claims.map((c) => ({ statement: c.statement, refs: c.evidence.map((e) => e.evidenceId).join(", ") })),
       unverified: report.unverified ?? [],
       attempts: res.attempts,
+      droppedClaims: res.droppedClaims ?? 0,
     };
   });
   return {
@@ -100,6 +101,7 @@ export function renderCli(r: AnalyzeResult): string {
       out.push(`  ${chalk.green("Root cause (verified):")} ${chalk.bold(g.file)}`, `  ${g.summary}`);
       for (const c of g.claims) out.push(`  - ${c.statement} ${chalk.gray(`[${c.refs}]`)}`);
       for (const u of g.unverified) out.push(chalk.gray(`  ? unverified: ${u}`));
+      if (g.droppedClaims > 0) out.push(chalk.gray(`  (${g.droppedClaims} claim(s) failed verification and were removed; every claim shown passed)`));
     }
   }
   for (const u of v.unanalyzed) out.push(chalk.gray(`  not analyzed (cluster limit): ${u}`));
@@ -133,6 +135,7 @@ export function renderMarkdown(r: AnalyzeResult): string {
       md.push(`**Root cause (verified):** \`${g.file}\``, "", g.summary, "", "Claims (each checked against stored evidence):", "");
       md.push(...g.claims.map((c) => `- ${c.statement} _[${c.refs}]_`));
       if (g.unverified.length > 0) md.push("", "Unverified suspicions:", "", ...g.unverified.map((u) => `- ${u}`));
+      if (g.droppedClaims > 0) md.push("", `_${g.droppedClaims} claim(s) failed verification and were removed; every claim shown passed._`);
     }
   }
   if (v.unanalyzed.length > 0) md.push("", "## Not analyzed (cluster limit)", "", ...v.unanalyzed.map((u) => `- ${u}`));

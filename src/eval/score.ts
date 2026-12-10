@@ -24,6 +24,7 @@ export type AgentResult = {
   claimCounts: ClaimCounts | undefined; // of the last report
   attempts: number;
   detail: string | undefined;
+  droppedClaims?: number | undefined; // > 0: verified as a partial report (idea 3)
 };
 
 export type CaseResult = {
@@ -156,4 +157,10 @@ export function formatSummary(results: readonly CaseResult[]): string {
   lines.push(`dropped cases: ${dropped.length}${dropped.length ? ` (${dropped.join(", ")})` : ""}`);
   lines.push(`model cost at list price (cached calls were not charged again): $${totalCost(results).toFixed(4)}`);
   return lines.join("\n");
+}
+
+/** Idea 3: share of verified reports (out of scored cases) that were partial, i.e. had failed claims removed. */
+export function partialReportRate(results: readonly CaseResult[], cfg: AgentConfig): Ratio {
+  const verified = ranConfig(results, cfg).filter(({ a }) => a.status === "verified");
+  return ratio(verified.filter(({ a }) => (a.droppedClaims ?? 0) > 0).length, verified.length);
 }

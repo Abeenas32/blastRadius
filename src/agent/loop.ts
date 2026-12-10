@@ -2,7 +2,7 @@ import { parseReport } from "../report/parse.js";
 import { RootCauseReportSchema, SUBMIT_TOOL_NAME, type RootCauseReport } from "../report/schema.js";
 import { isChangePilotError } from "../utils/error.js";
 import type { ChatFn, ChatMessage, ContentBlock, ToolResultBlock, ToolUseBlock } from "./llm.js";
-import { AGENT_SYSTEM_PROMPT, invalidReportMessage, submitReportTool } from "./prompts.js";
+import { AGENT_SYSTEM_PROMPT, invalidReportMessage, STEP_WARNING_AT, stepsLeftMessage, submitReportTool } from "./prompts.js";
 import type { ToolRegistry } from "./tools/index.js";
 
 // Step 6: the hand-rolled agent loop (ARCH 8). call model -> run its tool calls -> append results -> repeat,
@@ -69,13 +69,19 @@ export async function runAgent(deps: AgentDeps, input: AgentInput): Promise<Agen
     }
 
     stats.iterations++;
+    // Step budget (10 Dec 2026). The cap itself is fixed (invariant 5), but the model was never told about it: on real
+    // repos Ultra kept reading files and hit the cap without ever submitting (18 "no report" in one eval run).
+    // So the last steps say how many are left, and the final step offers ONLY the submit tool.
+    const stepsLeft = deps.maxIterations - stats.iterations + 1; // including this one
+    const finalStep = stepsLeft === 1;
+    if (stepsLeft <= STEP_WARNING_AT) messages.push({ role: "user", content: stepsLeftMessage(stepsLeft) });
     let res;
     try {
       res = await deps.chat({
         model: deps.model,
         system: AGENT_SYSTEM_PROMPT,
         messages,
-        tools,
+        tools: finalStep ? [submitReportTool()] : tools,
         maxTokens: deps.maxOutputTokens,
         runIndex: deps.runIndex,
       });
@@ -113,6 +119,11 @@ export async function runAgent(deps: AgentDeps, input: AgentInput): Promise<Agen
         const issue = parsed.error.issues[0];
         lastProblem = `schema mismatch at ${issue?.path.join(".") || "(root)"}: ${issue?.message ?? "unknown"}`;
         results.push({ type: "tool_result", tool_use_id: call.id, content: invalidReportMessage(lastProblem), is_error: true });
+        continue;
+      }
+      if (finalStep) {
+        // Only submit was offered on the last step; any other call is answered, not run.
+        results.push({ type: "tool_result", tool_use_id: call.id, content: "Not run: no steps left. Submit your report.", is_error: true });
         continue;
       }
       stats.toolCalls++;

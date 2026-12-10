@@ -7,6 +7,7 @@ import type { EntailmentDeps } from "../verify/entailment.js";
 import { verifyWithRetry, type VerifiedOutcome, type VerifyLevel } from "../verify/gate.js";
 import type { AgentDeps } from "./loop.js";
 import { buildInvestigationMessage } from "./prompts.js";
+import { chooseStackSeeds } from "./stackSeeds.js";
 import { createToolRegistry } from "./tools/index.js";
 
 // Pipeline steps 5-7: cluster the failures, then run one verified agent investigation per cluster (at most maxClusters).
@@ -56,6 +57,13 @@ export async function investigate(
     // Collect the two things every investigation needs before the first model call, through the registry, so
     // they are stored (ev_001 = failure output, ev_002 = changed files) and can be cited like any tool result.
     const seeded = [await registry.execute("getFailure", {}), await registry.execute("getDiff", {})];
+    // Idea 1: also the code at the failure's stack frames (agent/stackSeeds.ts), so the file that holds the root
+    // cause is usually already in quotable evidence. A refused read (missing file, guard) is simply not seeded:
+    // its error text is no use to the agent, and it is still stored, as every registry call is.
+    for (const seed of chooseStackSeeds(cluster.targets.map((t) => t.rawFailure), input.diffText)) {
+      const read = await registry.execute("readFile", { path: seed.path, startLine: seed.startLine, endLine: seed.endLine });
+      if (!read.isError) seeded.push(read);
+    }
     const firstMessage = buildInvestigationMessage({
       classification: input.classification,
       targets: cluster.targets,

@@ -7,7 +7,14 @@ import { TRUNCATION_MARKER } from "../utils/text.js";
 // It decides only whether each citation POINTS AT real stored text. Whether that text supports the claim is
 // layer 3 (entailment). Problems are written so they can be sent back to the model as-is on a retry.
 
-export type CitationResult = { ok: true } | { ok: false; problems: string[] };
+/**
+ * A real line from cited evidence that is closest to a quote that was NOT found (fix 3, 10 Dec 2026).
+ * It is repository text, so it never goes into `problems` (our own words); prompts.ts sends it back inside a
+ * fenced <evidence> block, like every other piece of repository text.
+ */
+export type QuoteHint = { evidenceId: string; line: string };
+
+export type CitationResult = { ok: true } | { ok: false; problems: string[]; hints: QuoteHint[] };
 
 /** [ADDED] ARCH 6: shorter quotes match almost anywhere, so they would "verify" any claim. */
 export const MIN_QUOTE_CHARS = 8;
@@ -63,7 +70,45 @@ const MARKER_SPAN_NO_SPACE = new RegExp(`${escapeRegExp(noSpace(TRUNCATION_MARKE
  */
 function locateQuote(entry: EvidenceEntry, quote: string): QuoteVerdict {
   const exact = locateIn(entry.normalized, quote, MARKER_SPAN);
-  return exact !== "absent" ? exact : locateIn(noSpace(entry.normalized), noSpace(quote), MARKER_SPAN_NO_SPACE);
+  if (exact !== "absent") return exact;
+  const spaceless = locateIn(noSpace(entry.normalized), noSpace(quote), MARKER_SPAN_NO_SPACE);
+  if (spaceless !== "absent") return spaceless;
+  return locateIn(loose(entry.normalized), loose(quote), MARKER_SPAN_NO_SPACE);
+}
+
+/**
+ * Last fallback (fix 3, 10 Dec 2026), found on real PRs where most quotes were "not found". Besides whitespace it
+ * drops only characters that are rendering noise, never content:
+ * - Jest prints a trailing space as "·" in diffs of strings ("[options]·"); models copy it as a space or drop it.
+ * - Models escape quotes they copy from failure output (\"Cannot read…\") although the output has plain quotes.
+ *   Normalization already turned "\" into "/", so an escape shows up as "/" right before a quote character.
+ * - Curly quotes are made straight.
+ * Every other character must still match, and the minimum length, boilerplate and truncation rules still apply.
+ */
+function loose(text: string): string {
+  return noSpace(text)
+    .replace(/[‘’]/g, "'") // ‘ ’
+    .replace(/[“”]/g, '"') // “ ”
+    .replace(/·/g, "") // · (Jest's trailing-space marker)
+    .replace(/\/(?=["'`])/g, "");
+}
+
+// Identifiers and numbers of 2+ characters: what makes two lines "about the same thing".
+const tokensOf = (text: string): string[] => text.toLowerCase().match(/[a-z0-9_$]{2,}/g) ?? [];
+
+/**
+ * The line of `entry` sharing the most tokens with a quote that was not found, or undefined if no line shares at
+ * least 2 (then a hint would only be noise). Sent back on a retry so the model can copy the real text instead of
+ * guessing again: before this, real-PR investigations usually failed all 3 attempts on the same quote.
+ */
+export function closestLine(entry: EvidenceEntry, quote: string): string | undefined {
+  const wanted = new Set(tokensOf(quote));
+  let best: { line: string; score: number } | undefined;
+  for (const line of entry.raw.split(/\r?\n/)) {
+    const score = new Set(tokensOf(line).filter((t) => wanted.has(t))).size;
+    if (score >= 2 && (best === undefined || score > best.score)) best = { line: line.trim(), score };
+  }
+  return best === undefined ? undefined : best.line.slice(0, 300);
 }
 
 /** Why one citation is invalid, or undefined when it points at real, specific, uncut stored text. */
@@ -84,13 +129,19 @@ function refProblem(ref: EvidenceRef, entry: EvidenceEntry | undefined): string 
 export function verifyCitations(report: RootCauseReport, evidence: readonly EvidenceEntry[]): CitationResult {
   const byId = new Map(evidence.map((e) => [e.id, e]));
   const problems: string[] = [];
+  const hints: QuoteHint[] = [];
   const cited = new Map<string, EvidenceEntry>();
 
   report.claims.forEach((claim, ci) => {
     for (const ref of claim.evidence) {
       const entry = byId.get(ref.evidenceId);
       const problem = refProblem(ref, entry);
-      if (problem !== undefined) problems.push(`claim ${ci + 1}: ${problem}`);
+      if (problem !== undefined) {
+        problems.push(`claim ${ci + 1}: ${problem}`);
+        // Only for "not found": the other problems (wrong id, boilerplate, too short) are fixed without a hint.
+        const line = entry !== undefined && problem.startsWith("the quote is not found") ? closestLine(entry, ref.quote) : undefined;
+        if (line !== undefined && entry !== undefined) hints.push({ evidenceId: entry.id, line });
+      }
       else if (entry !== undefined) cited.set(entry.id, entry);
     }
   });
@@ -101,7 +152,16 @@ export function verifyCitations(report: RootCauseReport, evidence: readonly Evid
   const fileSeen = [...cited.values()].some((e) => e.normalized.includes(file));
   if (!fileSeen) problems.push(`rootCause.file "${file}" does not appear in any validly cited evidence`);
 
-  return problems.length === 0 ? { ok: true } : { ok: false, problems };
+  return problems.length === 0 ? { ok: true } : { ok: false, problems, hints };
+}
+
+/**
+ * True when every citation of this one claim points at real, specific, uncut stored text (layer 2 for one claim).
+ * Used by the gate's partial reports (idea 3): a claim is kept only if this holds.
+ */
+export function claimCitationsValid(claim: RootCauseReport["claims"][number], evidence: readonly EvidenceEntry[]): boolean {
+  const byId = new Map(evidence.map((e) => [e.id, e]));
+  return claim.evidence.length > 0 && claim.evidence.every((ref) => refProblem(ref, byId.get(ref.evidenceId)) === undefined);
 }
 
 /**

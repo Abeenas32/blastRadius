@@ -1,4 +1,4 @@
-import type { CompleteFn, LlmResponse } from "../agent/llm.js";
+import { REQUEST_OPTIONS, type CompleteFn, type LlmResponse } from "../agent/llm.js";
 import { buildEvidenceEntry } from "../evidence/store.js";
 import type { EvidenceEntry } from "../evidence/types.js";
 import { parseReport } from "../report/parse.js";
@@ -67,7 +67,8 @@ export async function runBaseline(input: { diff: string; failureLog: string }, c
 
   const request = { model: ctx.model, system: SYSTEM, prompt: buildBaselinePrompt(diff.raw, failureLog.raw), maxTokens: 2000, runIndex: ctx.runIndex };
   // Cache lookup: identical request => stored answer, free and reproducible (section 6.4).
-  const { value, hit } = await ctx.cache.getOrCompute<LlmResponse>(request, () => ctx.complete(request));
+  // REQUEST_OPTIONS is in the key, like in withChatCache: answers made under other model options are never replayed.
+  const { value, hit } = await ctx.cache.getOrCompute<LlmResponse>({ ...request, options: REQUEST_OPTIONS }, () => ctx.complete(request));
 
   const usage = { inputTokens: value.inputTokens, outputTokens: value.outputTokens };
   // Same parser as the agent (layer 1), so A and C are held to the same output rules.

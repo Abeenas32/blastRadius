@@ -67,7 +67,7 @@ against a naive one-call baseline. It is NOT a code reviewer or predictor.
 - Kill criteria (K1-K9) and gates are fixed in the spec. Never change one after seeing results
   without recording the change and the reason in the README.
 - Always report case counts, real vs injected separately, and the dropped-case count.
-- Reported numbers use only the pinned model: `nvidia/nemotron-3.5-bolt-e4b` (agent, baseline, entailment), via NVIDIA.
+- Reported numbers use only the pinned model: `nvidia/nemotron-3-ultra-550b-a55b` (Bolt until 10 Dec 2026) (agent, baseline, entailment), via NVIDIA.
   NVIDIA is the only provider (decided 9 Dec 2026). A model override via env is marked NOT REPORTABLE.
 - Eval runner aborts at USD 50 logged spend.
 

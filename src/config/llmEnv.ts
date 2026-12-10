@@ -8,7 +8,7 @@ import type { Config } from "./schema.js";
 // One provider: NVIDIA's OpenAI-compatible endpoint.
 //   CHANGEPILOT_LLM_API_KEY             your NVIDIA key (nvapi-...). Required for any LLM call.
 //   CHANGEPILOT_LLM_BASE_URL            default https://integrate.api.nvidia.com/v1 (any /chat/completions endpoint works)
-//   CHANGEPILOT_LLM_MODEL               default: config.models.agent (pinned nvidia/nemotron-3.5-bolt-e4b; needs tool calls)
+//   CHANGEPILOT_LLM_MODEL               default: config.models.agent (pinned nvidia/nemotron-3-ultra-550b-a55b; needs tool calls)
 //   CHANGEPILOT_LLM_ENTAILMENT_MODEL    default: config.models.entailment
 //
 // ANTHROPIC_* / OPENROUTER variables (Claude Code's own) are deliberately NOT read (ARCH 8): dev-tool credentials

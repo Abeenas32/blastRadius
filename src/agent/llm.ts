@@ -11,7 +11,9 @@ import type { LlmCache } from "../utils/llmCache.js";
 // to OpenAI's chat format lives here, so swapping the endpoint never touches the agent or the verifier.
 
 /** Pinned models (ARCH 8). Reported numbers use exactly these; config/schema.ts uses them as defaults. */
-export const PINNED_MODELS = { agent: "nvidia/nemotron-3.5-bolt-e4b", entailment: "nvidia/nemotron-3.5-bolt-e4b" } as const;
+// Changed 10 Dec 2026 from nvidia/nemotron-3.5-bolt-e4b: the small Bolt model refused most real-PR reports (README, "Results").
+// Ultra is the strongest tool-calling model on the free NVIDIA tier; checked for tool calls + JSON before pinning.
+export const PINNED_MODELS = { agent: "nvidia/nemotron-3-ultra-550b-a55b", entailment: "nvidia/nemotron-3-ultra-550b-a55b" } as const;
 
 /** NVIDIA's OpenAI-compatible endpoint and the pinned model on it (supports tool calls). Override via env. */
 export const FREE_DEFAULTS = { baseUrl: "https://integrate.api.nvidia.com/v1", model: PINNED_MODELS.agent } as const;
@@ -165,6 +167,21 @@ function parseArguments(args: string): unknown {
   }
 }
 
+/**
+ * Options sent with every model call, and part of every cache key (so changing one is a cache miss, never a replay
+ * of answers produced under the old setting).
+ * thinking: false (10 Dec 2026). Nemotron 3 Ultra is a reasoning model: by default it "thinks" in hidden tokens
+ * before answering, and those count against max_tokens. The 300-token judge call often ran out mid-thought and
+ * returned an EMPTY answer (76 of 176 verdicts unreadable, so fail-closed "not supported"); the baseline hit its
+ * 2000-token cap the same way. With thinking off the verdicts are the same, about 4x shorter, and the comparison
+ * with Bolt (which never thinks) is like for like.
+ */
+export const REQUEST_OPTIONS = { thinking: false } as const;
+
+// Only Nemotron chat templates know this switch; other endpoints might reject an unknown key.
+const thinkingSwitch = (model: string): Record<string, unknown> =>
+  model.startsWith("nvidia/nemotron-") ? { chat_template_kwargs: { enable_thinking: REQUEST_OPTIONS.thinking } } : {};
+
 function createOpenAiCompatibleChat(apiKey: string, baseUrl: string, opts: ClientOptions): ChatFn {
   const post = createPoster(`${baseUrl.replace(/\/+$/, "")}/chat/completions`, { authorization: `Bearer ${apiKey}` }, apiKey, opts);
   return async (req) => {
@@ -174,6 +191,7 @@ function createOpenAiCompatibleChat(apiKey: string, baseUrl: string, opts: Clien
       temperature: 0,
       // Some endpoints (NVIDIA Nemotron 3.5 Bolt) stream by default; we parse one JSON body, so ask for that.
       stream: false,
+      ...thinkingSwitch(req.model),
       messages: toOpenAiMessages(req.system, req.messages),
       ...(req.tools.length > 0
         ? { tools: req.tools.map((t) => ({ type: "function", function: { name: t.name, description: t.description, parameters: t.input_schema } })) }
@@ -227,7 +245,7 @@ export function completeFromChat(chat: ChatFn): CompleteFn {
  */
 export function withChatCache(chat: ChatFn, cache: LlmCache): ChatFn {
   return async (req) => {
-    const { value, hit } = await cache.getOrCompute<ChatResponse>(req, () => chat(req));
+    const { value, hit } = await cache.getOrCompute<ChatResponse>({ ...req, options: REQUEST_OPTIONS }, () => chat(req));
     return { ...value, cached: hit };
   };
 }

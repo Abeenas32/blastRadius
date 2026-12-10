@@ -188,3 +188,23 @@ describe("spend ledger (P2.7 Done when: abort at USD 50)", () => {
     }
   });
 });
+
+// 10 Dec 2026: Ultra's hidden "thinking" used up max_tokens and left empty answers (README, "Decisions").
+describe("thinking switch (REQUEST_OPTIONS)", () => {
+  it("asks Nemotron models not to think, and sends nothing extra to other models", async () => {
+    const f = fakeFetch([openAiReply({ content: "ok" }), openAiReply({ content: "ok" })]);
+    const chat = createChat({ apiKey: "k-12345678", baseUrl: FREE_DEFAULTS.baseUrl }, { fetchFn: f.fn });
+    await chat(request);
+    await chat({ ...request, model: "other/model" });
+    expect(f.sent[0]!.body.chat_template_kwargs).toEqual({ enable_thinking: false });
+    expect(f.sent[1]!.body).not.toHaveProperty("chat_template_kwargs");
+  });
+  it("is part of the cache key, so answers made with other options are never replayed", async () => {
+    const { REQUEST_OPTIONS, withChatCache } = await import("../src/agent/llm.js");
+    const keys: unknown[] = [];
+    const cache = { getOrCompute: async (key: unknown, fn: () => Promise<unknown>) => { keys.push(key); return { value: await fn(), hit: false }; } };
+    const chat: ChatFn = async () => ({ content: [], stopReason: "end_turn", inputTokens: 1, outputTokens: 1, cached: false });
+    await withChatCache(chat, cache as never)(request);
+    expect(keys[0]).toEqual({ ...request, options: REQUEST_OPTIONS });
+  });
+});

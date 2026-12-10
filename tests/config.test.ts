@@ -11,7 +11,7 @@ describe("parseConfig", () => {
       maxRetries: 2,
       maxClusters: 3,
       budgetUsd: 50,
-      models: { agent: "nvidia/nemotron-3.5-bolt-e4b", entailment: "nvidia/nemotron-3.5-bolt-e4b" },
+      models: { agent: "nvidia/nemotron-3-ultra-550b-a55b", entailment: "nvidia/nemotron-3-ultra-550b-a55b" },
     });
   });
   it("rejects unknown keys (typos)", () => {

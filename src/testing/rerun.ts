@@ -34,8 +34,17 @@ const fileExists = (path: string): Promise<boolean> =>
   );
 
 /**
- * Re-run the failing files `config.rerunCount` times. Only files that exist at THIS commit are passed:
- * a test file added by the PR does not exist at the baseline, and naming it would make the runner fail.
+ * Re-run `config.rerunCount` times and keep only the results of the failing `files` (ARCH 5.3).
+ *
+ * Why the WHOLE suite and not just the failing files: the runner's execution mode depends on how many files it
+ * is given. Jest runs a single file in-band (in its own process) but a full suite in worker processes, and some
+ * bugs only show in one mode. Real case: commander PR #1296 calls an unbound `process.stdout.write`, which throws
+ * in a Jest worker but not in-band. A file-only rerun "passed", so a deterministic regression was labelled
+ * DETERMINISM_REGRESSION. Running the exact same command as the first run makes every observation comparable.
+ * Results from other files are dropped, so tests outside the failing files still get one observation, as before.
+ *
+ * Files missing at THIS commit (e.g. a test file the PR added, rerun at the baseline) yield no results: their
+ * tests simply stay absent. If none of the failing files exist here, the reruns are skipped.
  */
 async function rerunFiles(
   root: string,
@@ -45,11 +54,12 @@ async function rerunFiles(
   const present: string[] = [];
   for (const f of files) if (await fileExists(join(root, f))) present.push(f);
   if (present.length === 0) return [];
+  const keep = new Set(present);
 
   const extra: TestResult[][] = [];
   for (let i = 0; i < config.rerunCount; i++) {
-    const run = await runSuite(root, config, present);
-    if (run.kind === "ran") extra.push(run.results);
+    const run = await runSuite(root, config); // no file list: same command, same execution mode as the first run
+    if (run.kind === "ran") extra.push(run.results.filter((r) => keep.has(r.file)));
     else log.warn(`rerun ${i + 1} could not start at ${root}; ignoring it`);
   }
   return extra;

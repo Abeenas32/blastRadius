@@ -6,6 +6,8 @@ ChangePilot runs a PR's test suite at two commits: the commit the PR branched fr
 
 ChangePilot is **not** a code reviewer and does **not** predict failures. It explains failures that actually happened.
 
+> **Result in one line** (see [Results](#results)): the deterministic classification was right on 30/30 cases. The verified root-cause report (config E) does **not** beat a naive one-call baseline. With the small Bolt model it found the right file in 37.9% of cases (baseline 80.3%). After the freeze was lifted on 10 Dec, with the largest free model (Nemotron 3 Ultra) and five fixes, it reaches 59.1% (76.5% on injected bugs, with no wrong verified answer there), but on real PRs it still almost never verifies (0/5), and the baseline is now at 95.5%.
+>
 > No number in this README is invented. Scores appear only after real runs, with the run's results file named next to them.
 
 ---
@@ -240,7 +242,7 @@ The file is validated with zod, and **an unknown key is an error**, so a typo su
 | `CHANGEPILOT_LLM_ENTAILMENT_MODEL` | entailment judge model. Default: the pinned model. |
 | `GITHUB_TOKEN` | optional, for reading PR metadata from private repositories or under rate limits |
 
-**Provider:** NVIDIA's OpenAI-compatible endpoint is the only one. **Pinned model:** `nvidia/nemotron-3.5-bolt-e4b` for the agent, the baseline and the judge. The endpoint must support tool calls.
+**Provider:** NVIDIA's OpenAI-compatible endpoint is the only one. **Pinned model:** `nvidia/nemotron-3-ultra-550b-a55b` (since 10 Dec 2026; `nvidia/nemotron-3.5-bolt-e4b` before) for the agent, the baseline and the judge. The endpoint must support tool calls.
 
 ---
 
@@ -265,7 +267,7 @@ Step by step:
 
 1. **Ingest** (`src/ingestion`). Loads the config, fetches `refs/pull/<N>/head` into a private ref, asks GitHub which branch the PR targets (falling back to `baseBranch`), and computes the **merge-base**. Your working folder is never touched.
 2. **Workspace** (`src/workspace`). Creates two git worktrees under the OS temp folder, one at the merge-base and one at the PR head, and installs dependencies in each.
-3. **Run** (`src/testing`). Runs the full suite once per commit with the JSON reporter, then reruns every test that failed at *either* commit 3 more times at *both* commits. Children get an explicit environment (`extendEnv: false`), a timeout and a memory limit. On timeout, the whole process tree is killed.
+3. **Run** (`src/testing`). Runs the full suite once per commit with the JSON reporter, then reruns every test that failed at *either* commit 3 more times at *both* commits. Each rerun uses the same full-suite command, so the runner's execution mode does not change between runs (see "Decisions"). Children get an explicit environment (`extendEnv: false`), a timeout and a memory limit. On timeout, the whole process tree is killed.
 4. **Classify** (`src/classifier`). Normalizes failure text: ANSI codes, absolute paths, timestamps, ports, hashes and durations are removed. Then it matches tests by id and labels each one. The PR's overall label is the most actionable per-test label. Whole-suite problems ("can't install", "suite won't start") are decided first.
 5. **Cluster** (`src/testing/cluster.ts`). Groups the failures that need investigation by normalized error signature, and keeps at most 3 clusters. Any others are listed as "not analyzed".
 6. **Investigate** (`src/agent`). A hand-written loop: call the model, run the requested tools, append the results, repeat. Every tool result is redacted, stored as evidence with an id, and cut with a visible marker when it is too long. The agent must finish with a `submit_report` call that passes the schema.
@@ -451,7 +453,70 @@ From the project root, in PowerShell:
 
 ### Results
 
-_Final 3-run table: pending. The 3-pass run of A, C, D and E on all 30 cases is in progress. This section will hold the mean and range, real-only versus injected versus combined, and the dropped count, with the results file named. Error analysis so far: [eval/errors.md](eval/errors.md)._
+Final run, 9 Dec 2026: configs A, B, C, D, E on all 30 cases, **3 runs per case** (distinct `runIndex`), inside `Dockerfile.eval`. File: `eval/results/2026-12-09T18-02-22-779Z.md` (generated; numbers not edited by hand). Root-cause rows show the mean with the [min-max] range over the 3 runs. Rates pool all 3 runs. Total model cost: $0.00 (NVIDIA free tier), 69 minutes.
+
+Agent model `nvidia/nemotron-3.5-bolt-e4b`, entailment model `nvidia/nemotron-3.5-bolt-e4b`, provider integrate.api.nvidia.com.
+
+| Metric | real | injected | combined |
+|---|---|---|---|
+| Cases run | 9 | 21 | 30 |
+| Dropped cases | 0 | 0 | 0 |
+| B: classification accuracy | 100.0% (9/9) | 100.0% (21/21) | 100.0% (30/30) |
+| A: root cause (naive baseline) | 40.0% [40.0-40.0] (5 cases, 3 runs) | 92.2% [88.2-94.1] (17 cases, 3 runs) | 80.3% [77.3-81.8] (22 cases, 3 runs) |
+| A: unsupported claims | 24.3% (9/37) | 4.5% (5/112) | 9.4% (14/149) |
+| C (verify: none): root cause | 46.7% [40.0-60.0] (5 cases, 3 runs) | 96.1% [94.1-100.0] (17 cases, 3 runs) | 84.8% [81.8-86.4] (22 cases, 3 runs) |
+| C (verify: none): citations valid | 21.4% (3/14) | 66.7% (34/51) | 56.9% (37/65) |
+| C (verify: none): unsupported claims | 35.0% (14/40) | 8.0% (11/137) | 14.1% (25/177) |
+| D (verify: citations): root cause | 13.3% [0.0-20.0] (5 cases, 3 runs) | 78.4% [76.5-82.4] (17 cases, 3 runs) | 63.6% [63.6-63.6] (22 cases, 3 runs) |
+| D (verify: citations): INSUFFICIENT_EVIDENCE rate | 66.7% (10/15) | 17.6% (9/51) | 28.8% (19/66) |
+| D (verify: citations): verified but wrong | 50.0% (2/4) | 4.8% (2/42) | 8.7% (4/46) |
+| D (verify: citations): citations valid | 28.6% (4/14) | 82.4% (42/51) | 70.8% (46/65) |
+| D (verify: citations): unsupported claims | 30.2% (13/43) | 5.7% (8/140) | 11.5% (21/183) |
+| E (verify: full): root cause | 6.7% [0.0-20.0] (5 cases, 3 runs) | 47.1% [35.3-64.7] (17 cases, 3 runs) | 37.9% [27.3-50.0] (22 cases, 3 runs) |
+| E (verify: full): INSUFFICIENT_EVIDENCE rate | 73.3% (11/15) | 49.0% (25/51) | 54.5% (36/66) |
+| E (verify: full): verified but wrong | 50.0% (1/2) | 7.7% (2/26) | 10.7% (3/28) |
+| E (verify: full): citations valid | 15.4% (2/13) | 82.4% (42/51) | 68.8% (44/64) |
+| E (verify: full): unsupported claims | 35.0% (14/40) | 5.5% (8/145) | 11.9% (22/185) |
+| Model cost (USD, list price) | $0.00 | $0.00 | $0.00 |
+| Wall time (min) | 59.9 | 8.8 | 68.7 |
+
+9 real cases is not a benchmark (ARCH 15).
+
+**What this shows, plainly:**
+- **The classifier (B) is the part that works:** 30/30, 9/9 on real PRs, no LLM involved. This is the label the tool reports for every PR.
+- **Verification does not pay off with this model.** E (full verification, what `analyze` ships) finds the right root-cause file in 37.9% of cases, against 80.3% for the naive one-call baseline A. On real PRs: 6.7% vs 40.0%.
+- **Most of that drop is refusals, not wrong answers.** E answers `INSUFFICIENT_EVIDENCE` in 54.5% of cases (73.3% on real PRs). When E does verify an answer it is usually right on injected cases (7.7% verified-but-wrong), but on real PRs it verified only 2 answers in 15 tries, and 1 was wrong.
+- **Real PRs are much harder than injected bugs** for every config. A drops from 92.2% to 40.0%, and C from 96.1% to 46.7%.
+- **High run-to-run variance:** E on injected cases ranges from 35.3% to 64.7% across the 3 runs.
+- These numbers come from a small model (`nemotron-3.5-bolt-e4b`) and are **not comparable** with the spec's Claude-based plan.
+
+Classifier-only run used for K2: `eval/results/2026-12-09T17-13-48-926Z.md`. Note that 3 real-case labels were corrected after a classifier run, and the rerun step was fixed (see "Decisions" and [eval/errors.md](eval/errors.md)). With the old labels and old reruns, B scored 5/9 real (26/30).
+
+### Results after the freeze was lifted (10 Dec 2026)
+
+The 9 Dec numbers above were the planned final result. On 10 Dec the user lifted the feature freeze (K8) to try to make verification pay off; see "Decisions". Everything below was tuned on the **same 30 cases** it is scored on, so it can overstate how well the changes generalize. Each Ultra column is **1 run** (K9: one run, said so). Bolt's run-to-run range on E was 35–65%, so differences of a few points are noise.
+
+| Root-cause file found | Bolt, 3 runs (9 Dec) | Ultra | + thinking off | + step budget | + ideas 1 and 3 (current code) |
+|---|---|---|---|---|---|
+| A, one call, combined | 80.3% | 77.3% | 95.5% | 95.5% | 95.5% |
+| A, one call, real | 40.0% | 0.0% | 80.0% | 80.0% | 80.0% |
+| C, agent, combined | 84.8% | 81.8% | 77.3% | 86.4% | 81.8% |
+| E, full verification, combined | 37.9% | 31.8% | 59.1% | 59.1% | **59.1%** |
+| E, injected | 47.1% | 41.2% | 76.5% | 76.5% | **76.5%** |
+| E, real | 6.7% | 0.0% | 0.0% | 0.0% | **0.0%** |
+| E, INSUFFICIENT_EVIDENCE, combined | 54.5% | 50.0% | 18.2% | 36.4% | **27.3%** |
+| E, verified but wrong | 10.7% (3/28) | 0.0% (0/7) | 0.0% (0/13) | 0.0% (0/13) | **7.1% (1/14)** |
+| Investigations with no report | – | 12 | 18 | 3 | 6 |
+
+Results files, left to right: `eval/results/2026-12-09T18-02-22-779Z`, `2026-12-09T19-46-11-097Z`, `2026-12-09T20-29-41-894Z`, `2026-12-09T22-06-54-586Z`, `2026-12-10T05-10-54-859Z` (`.md` = the table, `.json` = per case). All "Ultra" columns already include fixes 2, 3 and 4 (see "Decisions"). The last run took 418 minutes because NVIDIA's free endpoint stopped answering for about 6 hours mid-run; the scores are unaffected.
+
+**What this shows, plainly:**
+- **The model and its settings mattered most.** Ultra with its hidden "thinking" switched off is the single biggest step (E combined 31.8% to 59.1%). With thinking on, 43% of judge answers were empty, which counted as rejections.
+- **On injected bugs, verification now works:** 76.5% right, no wrong verified answer, refusals down from 49% (Bolt) to about 18–24%.
+- **On real PRs it still fails.** E verified 0 of 5 real root causes in every Ultra run. The main reason, in every run: the report's root-cause file never appears in a quote that passes the citation check (24 times in the last run).
+- **Ideas 1 and 3 did not measurably help.** Stack-trace seeding left E unchanged, and a partial report never once passed (it is still refused when the root-cause file loses its valid quote).
+- **The baseline got better faster than E did.** With Ultra, the one-call baseline A reaches 95.5%, 80% on real PRs. K4 (E beats A) is further away than with Bolt.
+- K5 (refusal rate under 40%) now passes on these single runs: 27.3%.
 
 ---
 
@@ -461,7 +526,7 @@ For a user, one `analyze` run is one PR. On small repos like those tested (comma
 
 | Step | Typical time |
 |---|---|
-| Install plus suite at both commits, plus reruns | about as long as the project's own CI test job |
+| Install plus suite at both commits, plus reruns | one CI test job per commit, plus 3 more full runs per commit when something fails |
 | Classification | under 1 second |
 | Agent investigation (≤ 3 clusters, about 5–15 model calls each) | about 30 s – 2 min on NVIDIA's free tier, which limits requests per minute |
 | Verification | a few seconds to about 30 s |
@@ -486,6 +551,33 @@ npx tsx eval/build-injected.ts           # rebuild injected cases (verifies each
 ```
 
 Contributions follow the design rules above. When a new rule is added, a test that enforces it comes with it.
+
+### Tests
+
+`npm run check` runs the TypeScript compiler and **278 tests in 22 files** (Vitest). All pass as of 10 Dec 2026. They need no network, no API key and no Docker: the model is replaced by scripted fakes, and git-based tests build a throwaway repository.
+
+| Area | File | What it proves |
+|---|---|---|
+| Classifier | `classifier.test.ts` | One test per row of the spec's classification table, plus every pair of per-test states (the classifier is total: nothing throws) |
+| Reruns | `rerun.test.ts` | Reruns use the same full-suite command (same Jest execution mode) and keep only the failing files' results |
+| Clustering | `cluster.test.ts` | Same normalized error, same cluster; at most 3 clusters, the rest listed as not analyzed |
+| Evidence store | `evidence.test.ts` | Sequential, unique ids; entries cannot be changed after they are stored |
+| Agent tools | `tools.test.ts` | Read-only tools refuse `../`, absolute paths, symlinks out, `.git/`, `.env` and oversize files |
+| Stack-trace seeds | `stackSeeds.test.ts` | Which files are read before the agent starts, in which order, and what is skipped |
+| Agent loop | `agent.test.ts` | Untrusted-data framing; the 12-step cap; the step-budget warnings and submit-only last step; invalid output fails cleanly; one case gives a schema-valid report |
+| Report format | `reportSchema.test.ts` | Free text and extra keys are rejected; there is no classification field the agent could change |
+| Citations | `citations.test.ts` | Made-up ids, wrong or too-short quotes, boilerplate, truncation markers; tolerated rendering noise; closest-line hints |
+| Judge and retries | `verify.test.ts` | The judge sees only quotes and statement; at most 2 retries; partial reports keep only verified claims |
+| LLM layer | `llm.test.ts` | Message translation, retries on 429/5xx, the USD 50 spend stop, the thinking switch and its place in the cache key |
+| Cache | `cache.test.ts` | The cache key includes `runIndex`, so repeated runs are really repeated |
+| Redaction | `redact.test.ts`, `output.test.ts` | A planted fake secret never reaches evidence, prompts, JSON, Markdown, CLI output, cache or logs |
+| Invariants | `invariants.test.ts` | Provider calls only in `src/agent/llm.ts`; no LLM call in the citation verifier; one normalization implementation |
+| Cleanup | `worktree.test.ts` | Ctrl+C mid-run leaves no worktree behind |
+| CLI | `cli.test.ts`, `config.test.ts` | Exit codes 0/1/2/3; a bad config is rejected with exit code 2 |
+| Eval | `score.test.ts`, `checkpoint.test.ts` | Scoring rules and the results table; save-as-you-go checkpoints resume a crashed eval |
+| Utilities | `hash.test.ts`, `normalize.test.ts` | Stable hashing; path separators and whitespace normalized the same way everywhere |
+
+These tests check that the code does what it should. Whether the answers are **accurate** is measured separately, by the evaluation on labelled cases (see [Evaluation](#evaluation)).
 
 ---
 
@@ -535,17 +627,44 @@ The Ctrl+C cleanup is tested by calling its handler directly, because Windows ca
 - **Luxon runs with `TZ=America/New_York`**, matching luxon's own CI. Under UTC its baseline already fails.
 - Some luxon tests fail at **both** commits because of Node's ICU data. They are labelled `PRE_EXISTING` from observed facts, not hidden.
 
+### Reruns use the full-suite command (9 Dec 2026, found by the first full classify run)
+ARCH 5.3 says a test that fails at either commit is rerun 3 times at both commits. The reruns used to run only the failing files, but Jest runs a single file in its own process (in-band) and a full suite in worker processes, and some bugs only show in one mode. In commander PR #1296 the bug only shows in a worker, so a deterministic regression looked flaky. Each rerun now runs the **same full-suite command** as the first run and keeps only the failing files' results. The rule itself (which tests get extra observations) is unchanged; reruns now take as long as a full suite run. Details: [eval/errors.md](eval/errors.md).
+
+### Feature freeze lifted; model, settings and fixes (10 Dec 2026)
+After the 9 Dec result (K4 and K5 failed), the user lifted the K8 feature freeze and asked for the strongest free model plus fixes. Each change, and why:
+- **Model:** `nvidia/nemotron-3-ultra-550b-a55b` replaces Bolt for agent, baseline and judge (largest tool-calling model on the free tier). It passed a tool-call and JSON check first; `nemotron-3.5-super-vl-120b` returned empty JSON answers and was not used.
+- **Thinking off** (`src/agent/llm.ts`, `REQUEST_OPTIONS`): Ultra spends hidden reasoning tokens before answering, and they count against the output limit; the 300-token judge call often ended with an empty answer. The switch is also part of the LLM cache key, so old answers are never replayed under new settings.
+- **Step budget** (`src/agent/loop.ts`): the 12-step cap is unchanged (invariant 5), but the last 2 steps now say how many are left, and the final step offers only the submit tool. "No report" fell from 18 to 3.
+- **Fix 2, judge prompt:** accepts claims that restate their quotes or follow directly from them; facts the quotes do not show are still rejected.
+- **Fix 3, quote matching** (`src/verify/citations.ts`): ignores Jest's `·` marker, invented escape backslashes and curly quotes. A quote that is not found gets the closest real line from that evidence in the retry message, fenced as untrusted data like every other piece of repository text.
+- **Fix 4, agent prompt:** a test file may be named as the root cause only if the PR changed it.
+- **Idea 1, stack-trace seeding** (`src/agent/stackSeeds.ts`): before the first step, up to 3 files from the failure's stack frames are read through the normal tool registry.
+- **Idea 3, partial reports** (`src/verify/gate.ts`): after the last retry, claims that failed are dropped; the rest is shown only if the root-cause file is still validly cited. Reports say how many claims were removed.
+- **Diagnostics:** the log now says which layer rejected each attempt and why.
+
 ## Gate log
 | Gate | Day | Decision | Numbers |
 |---|---|---|---|
 | K1 / P0.6 | 9 Dec 2026 | Passed: at least 8 real cases | 9 real cases (commander.js, luxon), each label from observed test facts |
-| K2/K3 / P1.6 | 14 | _to fill from the final run_ | |
-| G2 (K4–K6) | 14 | _to fill from the final 3-run table_ | |
+| K2/K3 / P1.6 | 9 Dec 2026 | K2 passed: classifier ≥ 90%. K3: A scored, 80.3% < 90%, so the P1.7 fallback rule is **not** used; K4 is judged on root-cause accuracy as specified | B 30/30 (after the rerun fix and 3 label corrections; 26/30 before). A 80.3% combined, 40.0% real |
+| Post-freeze | 10 Dec 2026 | Freeze lifted by the user. Model switched to Ultra, 5 fixes, 4 single runs. **K4 still failed** (E below A). **K5 now passes** (27.3% < 40%). No 3-run final with Ultra | E 59.1% vs A 95.5% combined; real 0/5 vs 4/5 |
+| G2 (K4–K6) | 9 Dec 2026 | **K4 failed**: E does not beat A, it scores well below it. **K5 failed**: INSUFFICIENT 54.5% > 40%. K6 not met (failures are refusals; root-cause-in-unread-file was not shown for ≥ 1/3), so **branch A** (error analysis), not branch B. Feature freeze (K8): no fix was attempted after the final run | E 37.9% vs A 80.3% combined; real 6.7% vs 40.0%. INSUFFICIENT: E 54.5%, D 28.8% |
 
 ## Known limits
 - The PR head is tested, not the merge result.
 - TypeScript/JavaScript with Jest or Vitest only.
 - Repos that need services (databases, network) are dropped or classified `ENV_*` / `BASELINE_UNAVAILABLE`.
 - Entailment is an LLM judgment, and a verified report can still be wrong.
-- 9 real cases is not a benchmark. The results show the method works on these cases; they do not show how often it is right in general.
+- 9 real cases is not a benchmark. The results describe these cases only; they do not show how often the tool is right in general.
+- On real PRs the verified root-cause report is almost never shown (0/5 with Ultra): it is withheld, or no report is produced. The classification is the dependable output.
+- The post-freeze changes were tuned on the same cases they are scored on, and scored with 1 run each.
+- Reruns run the whole suite, so a PR with failing tests takes about four suite runs per commit.
 - `analyze` runs the PR's code on your machine; use the Docker sandbox for untrusted PRs.
+
+## Future work
+- **Real-PR verification.** The open problem: the agent names a root-cause file but cites no valid quote from it. Next: require a quote from rootCause.file in the agent prompt and in the retry message, and log which evidence entries were shown versus cited, to see whether stack-trace seeding reached the right file.
+- **A 3-run final with Ultra.** The 10 Dec numbers are single runs; the final table should be 3 runs with mean and range, like the Bolt one.
+- **Held-out real cases.** Add 5–10 new real PRs that none of the fixes were tuned on, and report them separately. Only that shows whether the post-freeze gains are real.
+- **Agent thinking with a larger token budget.** Thinking is off everywhere now; turning it back on for the agent only (not the judge) is untested.
+- **Branch B** (symbol graph, `getNeighbors`) was not built: K6 did not justify it.
+- **An automated network-isolation test** for the container (P5.5 was verified by hand).
